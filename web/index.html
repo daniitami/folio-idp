@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Folio · Document intelligence</title>
+<link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script>
+<script defer src="/static/scan.js"></script>
+</head>
+<body>
+<header>
+<button class="brand plain" id="home" title="All documents"><svg width="34" height="36" viewBox="0 0 34 36" fill="none"><path d="M1 8 19 1l11 5-18 7z" fill="#a395ff"/><path d="M1 8l11 5v22L1 29z" fill="#4131bb"/><path d="M12 13 32 5v9l-20 8zm0 12 15-6v7l-15 6z" fill="#6551ed"/></svg>Folio</button>
+<div class="separator"></div>
+<button id="back" class="plain" data-icon="folder">Documents</button>
+<div class="crumb" id="crumb"></div>
+<span class="space"></span>
+<span class="local" title="Processing on this computer"><i></i>Local workspace</span>
+<button id="upload" class="primary" data-icon="upload">Upload<span class="wide"> documents</span></button>
+</header>
+<main id="app"></main>
+<dialog id="uploader">
+<div class="row"><h2>Upload documents</h2><button class="plain icon" id="close" title="Close" data-icon="x"></button></div>
+<button id="drop"><span class="badgeIcon" data-icon="upload"></span><b>Drop files here or browse</b>PDF, PNG or JPEG · 20 MB per file<br>Up to 15 pages per PDF or 25 MP per image</button>
+<input hidden type="file" multiple accept=".pdf,.png,.jpg,.jpeg" id="files">
+<p id="info">Files stay on this computer.</p>
+</dialog>
+<dialog id="scanner">
+<div class="row"><h2>Prepare scan</h2><button id="cancelScan" class="plain icon" data-icon="x" aria-label="Cancel"></button></div>
+<div class="row scanFile"><strong id="scanName" class="ellipsis"></strong><span id="position" class="badge"></span></div>
+<div id="scanBox"><img id="scanImage" alt="Prepared image"><span id="scanStatus"></span></div>
+<div id="adjustments" class="inline">
+<button id="turnLeft" title="Rotate left 90°">↶ Left</button>
+<button id="turnRight" title="Rotate right 90°">↷ Right</button>
+<span class="space"></span>
+<label class="inline"><input type="checkbox" id="clean">Clean up</label>
+</div>
+<p id="hint" class="small">Cleanup reduces shadows and sharpens text in grayscale. The original stays intact.</p>
+<div class="row scanLanguage"><label for="language">OCR language</label>
+<select id="language"><option value="eng">English</option><option value="spa">Español</option><option value="spa+eng">Español + English</option></select></div>
+<div id="scanError" class="danger" role="alert"></div>
+<div class="actions"><button id="previousScan">Previous</button><span class="space"></span><button id="nextScan" class="primary">Scan</button></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>
