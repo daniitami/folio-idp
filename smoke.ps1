@@ -19,16 +19,18 @@ try {
 import sys
 from pathlib import Path
 from idp import connect, ingest
+from protection import unseal
 
 key = ingest(Path(sys.argv[1]))
 with connect() as db:
-    row = db.execute("SELECT extracted_text FROM ocr_results WHERE id=%s", (key,)).fetchone()
+    row = db.execute("SELECT protected_text FROM ocr_results WHERE id=%s", (key,)).fetchone()
     db.execute("DELETE FROM ocr_results WHERE id=%s", (key,))
-if row != ("Invoice 12345",):
-    raise RuntimeError(f"Unexpected OCR result: {row!r}")
-print("OCR and PostgreSQL round trip passed:", row[0])
+if unseal(row[0], "cli-ocr") != b"Invoice 12345":
+    raise RuntimeError("Unexpected OCR result")
+print("OCR and PostgreSQL round trip passed")
 '@
-    $test | & .\.venv\Scripts\python.exe - $sample
+    $python = if (Test-Path .\.local\python-31411\tools\python.exe) {'.\.local\python-31411\tools\python.exe'} else {'.\.venv\Scripts\python.exe'}
+    $test | & $python - $sample
     if ($LASTEXITCODE -ne 0) { throw "Smoke test failed" }
 } finally {
     if (Test-Path -LiteralPath $sample) { Remove-Item -LiteralPath $sample }

@@ -13,7 +13,7 @@ def identity(value):
     return " ".join(unicodedata.normalize("NFC", value).casefold().split())
 
 
-def snapshot(db, key, event):
+def snapshot(db, key, event, actor="system"):
     doc = db.execute("""SELECT id, version, category, status, fields, items, language,
                         rotation, cleanup, sample FROM documents WHERE id=%s FOR UPDATE""",
                      (key,)).fetchone()
@@ -22,8 +22,8 @@ def snapshot(db, key, event):
                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                (key, doc["version"], doc["category"], doc["status"], Jsonb(doc["fields"]),
                 Jsonb(doc["items"]), doc["language"], doc["rotation"], doc["cleanup"]))
-    db.execute("INSERT INTO audit_logs(document_id,version,event) VALUES (%s,%s,%s)",
-               (key, doc["version"], event))
+    db.execute("INSERT INTO audit_logs(document_id,version,event,actor) VALUES (%s,%s,%s,%s)",
+               (key, doc["version"], event, actor))
     return doc
 
 
@@ -109,7 +109,7 @@ def unpublish(db, key):
                       AND NOT EXISTS (SELECT FROM products WHERE vendor_id=v.id)""", (old["vendor_id"],))
 
 
-def save_review(db, key, revision):
+def save_review(db, key, revision, actor="system"):
     db.row_factory = dict_row
     previous = db.execute("""SELECT status FROM documents WHERE id=%s AND version=%s
                              AND status IN ('Review','Approved') FOR UPDATE""",
@@ -124,7 +124,7 @@ def save_review(db, key, revision):
                 "Approved" if revision.approved else "Review", key))
     was_approved = previous["status"] == "Approved"
     event = "approved" if revision.approved else ("reopened" if was_approved else "saved")
-    doc = snapshot(db, key, event)
+    doc = snapshot(db, key, event, actor)
     if was_approved:
         unpublish(db, key)
     invoice = revision.approved and is_invoice(doc["category"])

@@ -23,6 +23,13 @@ const btn = (id,name,title)=>`<button class="plain icon" id="${id}" title="${tit
 const badge = d=>`<span class="badge ${d.status}"><i></i>${d.status==='Review'?'Needs review':d.status}</span>`;
 const busy = d=>['Queued','Reading','Extracting'].includes(d.status);
 const base='/api/docs';
+let pageUrl;
+async function localFetch(url,options={}){
+ const headers={'X-Folio':'1',...options.headers};
+ // Firefox and Zen send Origin: null for same-origin writes under no-referrer.
+ // Keep the page private and send origin information only to this Folio server.
+ return fetch(url,{...options,headers,redirect:'error',mode:'same-origin',referrerPolicy:'same-origin'});
+}
 let doc, docs=[], dirty=false, timer, toastTimer, generation=0, page=0, zoom=100, focusIndex=-1;
 function notify(msg){
  $('toast').textContent=msg;
@@ -31,10 +38,10 @@ function notify(msg){
  toastTimer=setTimeout(()=>$('toast').hidden=true,4200);
 }
 async function api(url,method='GET',payload){
- const options={method,headers:{'X-Folio':'1'}};
+ const options={method,headers:{}};
  if(payload instanceof FormData) options.body=payload;
  else if(payload){options.body=JSON.stringify(payload);options.headers['Content-Type']='application/json'}
- const res=await fetch(url,options);
+ const res=await localFetch(url,options);
  if(!res.ok){
   const error=await res.json().catch(()=>({}));
   throw Error(typeof error.detail==='string'?error.detail:res.status===413?'Maximum file size is 20 MB.':'Request failed. Check the server and your fields.');
@@ -65,9 +72,10 @@ window.onpopstate=()=>{
  if(!leave()){history.pushState({},'','#'+doc.id);return}
  dirty=false;load(route());
 };
-const route=()=>location.hash==='#documents'?'':location.hash.slice(1);
+const route=()=>/^#[0-9a-f-]{36}$/i.test(location.hash)?location.hash.slice(1):'';
 async function load(key){
  clearTimeout(timer);
+ if(pageUrl){URL.revokeObjectURL(pageUrl);pageUrl=null}
  const id=++generation;
  if(!key){
   doc=null;
@@ -103,7 +111,7 @@ function list(){
  $('list').innerHTML=rows.length?`<div class="doc"><span>Filename</span><span class="category">Type</span><span>Status</span><span class="date">Uploaded</span></div>`+rows.map(d=>
  `<div class="doc"><button class="plain open" data-key="${d.id}">${icon('file')}<span class="ellipsis">${esc(d.name)}</span>${d.sample?'<span class="badge">Sample</span>':''}</button>
  <span class="ellipsis category">${esc(d.category)||'—'}</span>${badge(d)}<span class="date small">${new Date(d.created).toLocaleDateString()}</span>
- ${busy(d)?'':btn('delete'+d.id,'trash','Delete document')}</div>`).join(''):`<div class="center">${docs.length?'No matching documents':'Upload a PDF or image to get started.'}</div>`;
+ ${busy(d)?'':btn('delete'+d.id,'trash','Delete document')}</div>`).join(''):`<div class="center">${docs.length?'No matching documents':'No documents yet.'}</div>`;
  document.querySelectorAll('.open').forEach(b=>b.onclick=()=>navigate(b.dataset.key));
  rows.filter(d=>!busy(d)).forEach(d=>$('delete'+d.id).onclick=async()=>{
   if(!confirm('Permanently delete '+d.name+' and its results?'))return;
@@ -148,7 +156,7 @@ function review(){
   a.download=doc.name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
  };
  if($('save')){$('save').onclick=()=>save(false);$('approve').onclick=()=>save(true)}
- else $('reopen').onclick=()=>save(false);
+ else if($('reopen'))$('reopen').onclick=()=>save(false);
  edit(false);
 }
 function scale(n){
@@ -156,12 +164,20 @@ function scale(n){
  $('paper').style.width=zoom+'%';$('zoom').textContent=zoom+'%';
  $('minus').disabled=zoom===40;$('plus').disabled=zoom===250;
 }
-function showPage(n){
+async function showPage(n){
  page=n;
  $('counter').textContent=(doc.pages.length?page+1:0)+' / '+doc.pages.length;
  $('prev').disabled=!page;$('next').disabled=page+1>=doc.pages.length;
- $('paper').innerHTML=doc.pages.length?`<img alt="Document page ${n+1}" src="${base}/${doc.id}/pages/${n+1}">`:'';
+ $('paper').innerHTML=doc.pages.length?`<img alt="Document page ${n+1}">`:'';
  $('stage').scrollTop=0;scale(zoom);
+ const img=$('paper').querySelector('img');
+ if(!img)return;
+ const res=await localFetch(`${base}/${doc.id}/pages/${n+1}`);
+ if(!res.ok||!img.isConnected)return;
+ const blob=await res.blob();
+ if(!img.isConnected)return;
+ if(pageUrl)URL.revokeObjectURL(pageUrl);
+ img.src=pageUrl=URL.createObjectURL(blob);
 }
 const norm=s=>s.toLowerCase().replace(/\s+/g,'');
 function locate(value){
@@ -202,7 +218,7 @@ function markValue(value,scroll){
  const first=document.querySelector('.mark');
  const reveal=()=>first?.scrollIntoView({block:'nearest',inline:'nearest'});
  const img=$('paper').querySelector('img');
- if(img.complete)reveal();else img.onload=reveal;
+ if(img.complete&&img.src)reveal();else img.onload=reveal;
 }
 function invoiceSummary(){
  const invoice=doc.invoice;
@@ -280,10 +296,10 @@ async function save(approved){
  }finally{$('app').inert=false}
 }
 async function init(){
- if(location.hash)return load(route());
+ if(route()||location.hash==='#documents')return load(route());
  const rows=await api(base);
  const key=rows.length===1?rows[0].id:'';
  history.replaceState({},'',key?'#'+key:'#documents');
- load(key);
+ return load(key);
 }
 document.addEventListener('DOMContentLoaded',init);

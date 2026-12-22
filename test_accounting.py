@@ -63,8 +63,8 @@ class Accounting(unittest.TestCase):
 
     def add(self, key, status="Review", sample=False):
         self.db.execute("""INSERT INTO documents
-            (id,name,original,status,category,fields,items,language,sample)
-            VALUES (%s,'fixture',%s,%s,'Factura',%s,%s,'spa',%s)""",
+            (id,name,original,status,category,fields,items,language,sample,is_pdf)
+            VALUES (%s,'fixture',%s,%s,'Factura',%s,%s,'spa',%s,false)""",
             (key,b"synthetic",status,Jsonb(self.fields),Jsonb([self.item,self.item]),sample))
 
     def save(self, version, **changes):

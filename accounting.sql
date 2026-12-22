@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS audit_logs (
     FOREIGN KEY (document_id, version)
         REFERENCES document_versions ON DELETE CASCADE
 );
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS actor text NOT NULL DEFAULT 'legacy';
 
 CREATE TABLE IF NOT EXISTS vendors (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

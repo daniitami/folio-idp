@@ -98,6 +98,7 @@ dialog::backdrop{background:#13163166}
 @media(max-width:1030px){.local,.wide,.toolbar .title{display:none}#stage{padding:20px 3%}.toolbar{padding:0 12px}.review{grid-template-columns:minmax(0,1fr) 385px}}
 @media(max-width:760px){header{height:60px;gap:7px;padding:0 12px}.crumb,.separator,.date,.doc .category{display:none}main{height:calc(100dvh - 60px)}.review{grid-template-columns:1fr;grid-template-rows:40% 60%}.toolbar{min-height:42px}.paneltop{padding:10px 16px 0}.tabs{margin-top:4px}.tabs .plain{height:35px}#editor,footer{padding:12px 16px}.inbox{padding:20px 10px}.doc{grid-template-columns:1fr auto 32px;padding:8px;gap:3px}.field .remove{opacity:1}.brand svg{width:25px}button.brand{font-size:21px}.primary#upload{padding:0 10px}h2{font-size:18px}}
 [hidden]{display:none!important}
+@media(max-width:460px){header #back{font-size:0;gap:0}}
 #scanner{width:min(660px,96vw);max-height:95dvh}
 .scanFile{margin:16px 0 10px}
 #scanBox{height:clamp(165px,43dvh,530px);background:#eef1f7;border:1px solid var(--line);border-radius:10px;display:grid;place-items:center;padding:10px;color:var(--sub);text-align:center}

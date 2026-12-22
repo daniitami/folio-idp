@@ -76,7 +76,7 @@ async function displayScan(){
  try{
   const params=settings(s);
   if(s.key)params.set('key',s.key);
-  const res=await fetch('/api/preview?'+params,{method:'POST',headers:{'X-Folio':'1'},body:bodyFor(s)});
+  const res=await localFetch('/api/preview?'+params,{method:'POST',body:bodyFor(s)});
   if(!res.ok)throw Error((await res.json()).detail||'Cannot preview this file.');
   const blob=await res.blob();
   if(id!==previewId)return;

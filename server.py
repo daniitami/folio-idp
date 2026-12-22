@@ -1,7 +1,9 @@
 """Local single-user document review server. Run with python server.py."""
+import asyncio
+import json
 import logging
 import sys
-from io import BytesIO
+from contextlib import suppress
 from typing import Literal
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -10,15 +12,20 @@ from uuid import uuid4
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 import accounting
+import access
+import backups
+import protection
+import storage
+import worker
 from idp import connect, start
-from pipeline import (Extraction, Product, Language, TESSDATA, aligned_rows, extract,
-                      pages, prepare, recognize)
+from pipeline import Extraction, Product, Language, TESSDATA, aligned_rows, extract
 
 WEB = Path(__file__).parent / "web"
 SUMMARY = "id, name, sample, status, category, created, version, warning"
@@ -50,18 +57,21 @@ def one(statement, params=()):
 def process(key):
     try:
         item = one("""UPDATE documents SET status='Reading' WHERE id=%s
-                      RETURNING original,language,rotation,cleanup""", (key,))
+                      RETURNING original,language,rotation,cleanup,submitted_by,name""", (key,))
+        data = protection.unseal(item["original"], "original/"+key)
+        protection.scan(data, item["name"])
+        results = worker.run(data, "ocr", item["rotation"], item["cleanup"], item["language"])
         texts = []
-        for number, image in enumerate(pages(bytes(item["original"])), 1):
-            image = prepare(image, item["rotation"], item["cleanup"])
-            jpg, text, words = recognize(image, item["language"])
-            texts.append("\n".join(aligned_rows(words)))
-            query("""INSERT INTO document_pages(doc, num, preview, content, words)
-                     VALUES (%s,%s,%s,%s,%s)""", (key, number, jpg, text, Jsonb(words)))
+        with connect() as db:
+            for number, (jpg, text, words) in enumerate(results, 1):
+                texts.append("\n".join(aligned_rows(words)))
+                preview, ocr = storage.pack_page(key, number, jpg, text, words)
+                db.execute("""INSERT INTO document_pages(doc,num,preview,content,words,protected_ocr)
+                              VALUES (%s,%s,%s,'','[]',%s)""", (key, number, preview, ocr))
     except Exception:
         logging.exception("OCR failed for %s", key)
         query("""UPDATE documents SET status='Failed', warning=%s WHERE id=%s""",
-              ("Unable to read file. Use an unlocked PDF (1–15 pages), PNG or JPEG up to 25 MP.", key))
+              ("Scan failed. Check Windows antimalware, file format and size.", key))
         return
     content = "\n\n".join(texts).strip()
     result = Extraction(category="Other", fields=[], items=[])
@@ -71,6 +81,11 @@ def process(key):
         try:
             result = extract(content)
             warning = "Qwen used only the first 10,000 characters." if len(content)>10000 else ""
+            source = "".join(content.casefold().split())
+            values = [p.value for p in result.fields]
+            values.extend(v for line in result.items for v in line.model_dump().values())
+            if any("".join(value.casefold().split()) not in source for value in values):
+                warning = (warning+" Some AI values could not be matched to the OCR. Verify them before approval.").strip()
         except Exception as exc:
             logging.warning("Extraction failed for %s (%s)", key, type(exc).__name__)
             warning = "Qwen extraction failed. Check Ollama and retry, or enter fields manually."
@@ -80,16 +95,28 @@ def process(key):
                       version=version+1 WHERE id=%s""",
                    (result.category, Jsonb(result.model_dump()["fields"]),
                     Jsonb(result.model_dump()["items"]), warning, key))
-        accounting.snapshot(db, key, "extracted")
+        accounting.snapshot(db, key, "extracted", item["submitted_by"])
 
 
-def enqueue(name, data, sample=False, language="eng", rotation=0, cleanup=False):
+def enqueue(name, data, sample=False, language="eng", rotation=0, cleanup=False, actor="system"):
     key = str(uuid4())
-    query("""INSERT INTO documents(id,name,original,sample,language,rotation,cleanup)
-             VALUES (%s,%s,%s,%s,%s,%s,%s)""",
-          (key, name, data, sample, language, rotation, cleanup))
+    with connect() as db:
+        db.execute("""INSERT INTO documents(id,name,original,sample,language,rotation,cleanup,is_pdf,submitted_by)
+                      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                   (key, name, protection.seal(data, "original/"+key), sample, language, rotation,
+                    cleanup, data.startswith(b"%PDF-"), actor))
+        storage.event(db, actor, "uploaded", key)
     pool.submit(process, key)
     return {"id": key}
+
+
+async def scheduled_backup():
+    while True:
+        await asyncio.sleep(3600)
+        try:
+            await asyncio.to_thread(backups.daily)
+        except Exception:
+            logging.exception("Encrypted backup failed")
 
 
 @asynccontextmanager
@@ -108,32 +135,63 @@ async def lifespan(app):
         doc text REFERENCES documents ON DELETE CASCADE, num integer, preview bytea NOT NULL,
         content text NOT NULL, words jsonb NOT NULL, PRIMARY KEY(doc,num))""")
     with connect() as db:
+        storage.migrate(db)
         accounting.migrate(db)
+    await asyncio.to_thread(backups.daily)
+    task = asyncio.create_task(scheduled_backup())
     for row in query("SELECT id FROM documents WHERE status IN ('Queued','Reading','Extracting') ORDER BY created"):
         query("DELETE FROM document_pages WHERE doc=%s", (row["id"],))
         pool.submit(process, row["id"])
     if "--sample" in sys.argv and not query("SELECT id FROM documents LIMIT 1"):
         from example import invoice
         enqueue("Meridian_Invoice_1048.pdf", invoice(), True)
-    yield
-    pool.shutdown()
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        pool.shutdown()
 
 
-app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+LOCAL_ACTOR = "local"
+
+
+@app.exception_handler(RequestValidationError)
+async def bad_input(request, exc):
+    # Do not echo submitted document data in validation errors.
+    return JSONResponse({"detail":"Invalid request. Check your fields and file settings."},422)
 
 
 @app.middleware("http")
 async def local_only(request: Request, call_next):
     host = request.headers.get("host")
+    path = request.url.path
     if host not in ("localhost:8765", "127.0.0.1:8765"):
+        return Response(status_code=403)
+    if request.headers.get("origin") not in (None, "http://"+host):
+        return Response(status_code=403)
+    if path != "/" and request.headers.get("sec-fetch-site") not in (None,"none","same-origin"):
         return Response(status_code=403)
     if request.method not in ("GET", "HEAD") and request.headers.get("x-folio") != "1":
         return Response(status_code=403)
-    if request.method == "POST" and not 0 <= int(request.headers.get("content-length", "-1")) <= LIMIT+8192:
-        return Response("File too large", status_code=413)
+    if request.method in ("POST","PUT","PATCH"):
+        maximum = LIMIT+8192 if path in ("/api/docs","/api/preview") else 4*1024*1024
+        size = request.headers.get("content-length","")
+        if ("transfer-encoding" in request.headers or not size.isdecimal()
+                or len(size)>10 or int(size)>maximum):
+            return Response(status_code=413)
+    if path.startswith("/api/"):
+        reading = request.method in ("GET","HEAD")
+        if not access.allowed("read" if reading else "write", 360 if reading else 90):
+            return JSONResponse({"detail":"Request limit reached. Wait a minute and retry."},429)
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
-    response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cross-Origin-Resource-Policy"] = "same-origin"
     return response
 
 
@@ -153,6 +211,10 @@ def read_file(file):
         raise HTTPException(413, "Maximum file size is 20 MB.")
     if not data.startswith((b"%PDF-", b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff")):
         raise HTTPException(400, "Choose a PDF, PNG or JPEG.")
+    try:
+        protection.scan(data, (file.filename or "document")[:240])
+    except (OSError, ValueError) as exc:
+        raise HTTPException(400, "Windows could not clear this file for scanning.") from exc
     return data
 
 
@@ -162,17 +224,15 @@ def scan_preview(file: UploadFile | None = None, key: str | None = None,
     if file:
         data = read_file(file)
     elif key:
-        data = bytes(one("SELECT original FROM documents WHERE id=%s", (key,))["original"])
+        data = protection.unseal(one("SELECT original FROM documents WHERE id=%s", (key,))["original"],
+                                 "original/"+key)
+        protection.scan(data, "preview")
     else:
         raise HTTPException(400, "Choose an image.")
     if data.startswith(b"%PDF-"):
         raise HTTPException(400, "Preview requires a PNG or JPEG.")
     try:
-        image = prepare(next(pages(data)), int(rotation), cleanup)
-        image.thumbnail((1400, 1400))
-        output = BytesIO()
-        image.save(output, "JPEG", quality=92)
-        return Response(output.getvalue(), media_type="image/jpeg")
+        return Response(worker.run(data, "preview", int(rotation), cleanup), media_type="image/jpeg")
     except Exception as exc:
         raise HTTPException(400, "Cannot preview this image. Use a PNG or JPEG up to 25 MP.") from exc
 
@@ -182,28 +242,31 @@ def upload(file: UploadFile, language: Language = "eng", rotation: Angle = "0", 
     data = read_file(file)
     validate_language(language)
     return enqueue((file.filename or "Document")[:240], data, language=language,
-                   rotation=int(rotation), cleanup=cleanup)
+                   rotation=int(rotation), cleanup=cleanup, actor=LOCAL_ACTOR)
 
 
 @app.get("/api/docs/{key}")
 def detail(key: str):
     row = one(f"""SELECT {SUMMARY}, fields, items, language, rotation, cleanup,
-                  substring(original from 1 for 5) = %s AS pdf,
+                  is_pdf AS pdf,
                   (SELECT json_build_object(
                       'number', i.invoice_number, 'total', i.total::text, 'currency', i.currency,
                       'items', (SELECT count(*) FROM invoice_items WHERE document_id=d.id),
                       'taxes', (SELECT count(*) FROM taxes WHERE document_id=d.id),
                       'warnings', i.warnings, 'version', i.version)
                    FROM invoices i WHERE i.document_id=d.id) AS invoice
-                  FROM documents d WHERE id=%s""", (b"%PDF-", key))
-    row["pages"] = query("SELECT num,content,words FROM document_pages WHERE doc=%s ORDER BY num", (key,))
+                  FROM documents d WHERE id=%s""", (key,))
+    row["pages"] = query("SELECT num,protected_ocr FROM document_pages WHERE doc=%s ORDER BY num", (key,))
+    for page in row["pages"]:
+        raw = protection.unseal(page.pop("protected_ocr"), f"ocr/{key}/{page['num']}")
+        page["content"], page["words"] = json.loads(raw)
     return row
 
 
 @app.get("/api/docs/{key}/pages/{num}")
 def preview(key: str, num: int):
     row = one("SELECT preview FROM document_pages WHERE doc=%s AND num=%s", (key,num))
-    return Response(bytes(row["preview"]), media_type="image/jpeg")
+    return Response(protection.unseal(row["preview"], f"preview/{key}/{num}"), media_type="image/jpeg")
 
 
 class Revision(Extraction):
@@ -215,7 +278,7 @@ class Revision(Extraction):
 @app.put("/api/docs/{key}")
 def update(key: str, revision: Revision):
     with connect() as db:
-        saved = accounting.save_review(db, key, revision)
+        saved = accounting.save_review(db, key, revision, LOCAL_ACTOR)
         if not saved:
             raise HTTPException(409, "Document changed. Reload to see the latest version.")
         return saved
@@ -229,13 +292,13 @@ def retry(key: str, version: int, language: Language | None = None,
     with connect() as db:
         db.row_factory = dict_row
         if not db.execute("""UPDATE documents SET status='Queued',warning='',fields='[]',items='[]',category='',
-                         language=coalesce(%s,language),rotation=coalesce(%s,rotation),
+                         submitted_by=%s,language=coalesce(%s,language),rotation=coalesce(%s,rotation),
                          cleanup=coalesce(%s,cleanup),
                          version=version+1 WHERE id=%s AND version=%s AND status IN ('Review','Failed')
-                         RETURNING id""", (language, int(rotation) if rotation else None, cleanup, key, version)).fetchone():
+                         RETURNING id""", (LOCAL_ACTOR, language, int(rotation) if rotation else None, cleanup, key, version)).fetchone():
             raise HTTPException(409, "Reload before retrying.")
         db.execute("DELETE FROM document_pages WHERE doc=%s", (key,))
-        accounting.snapshot(db, key, "rescan_requested")
+        accounting.snapshot(db, key, "rescan_requested", LOCAL_ACTOR)
     pool.submit(process, key)
     return {"queued": True}
 
@@ -248,6 +311,7 @@ def remove(key: str, version: int):
                          AND status IN ('Review','Approved','Failed') FOR UPDATE""", (key,version)).fetchone():
             raise HTTPException(409, "Document is busy or changed. Refresh and try again.")
         accounting.unpublish(db, key)
+        storage.event(db, LOCAL_ACTOR, "deleted", key)
         db.execute("DELETE FROM documents WHERE id=%s", (key,))
     return {"deleted": True}
 
@@ -255,4 +319,5 @@ def remove(key: str, version: int):
 app.mount("/static", StaticFiles(directory=WEB))
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=8765)
+    uvicorn.run(app, host="127.0.0.1", port=8765, proxy_headers=False,
+                server_header=False, access_log=False, limit_concurrency=32)

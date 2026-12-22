@@ -4,12 +4,26 @@ import time
 import unittest
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, ProxyHandler
 from urllib.error import HTTPError
 
 from example import invoice
+from pipeline import LocalOnly
+from idp import connect
 
-URL = "http://127.0.0.1:8765/api/docs"
+HOME = "http://127.0.0.1:8765/"
+URL = HOME + "api/docs"
+opener = build_opener(ProxyHandler({}), LocalOnly())
+
+
+def request(url, method="GET", body=None, headers=None):
+    headers = dict(headers or {})
+    headers.setdefault("Host", "127.0.0.1:8765")
+    try:
+        return opener.open(Request(url, body, headers, method=method), timeout=30)
+    except HTTPError as error:
+        error.close()
+        raise
 
 
 def call(path="", method="GET", body=None):
@@ -21,11 +35,35 @@ def call(path="", method="GET", body=None):
     elif body:
         headers["Content-Type"] = "application/json"
         body = json.dumps(body).encode()
-    with urlopen(Request(URL+path, body, headers, method=method), timeout=15) as res:
+    with request(URL+path, method, body, headers=headers) as res:
         return json.load(res)
 
 
 class Workflow(unittest.TestCase):
+    def test_direct_access(self):
+        with request(HOME) as page:
+            html = page.read()
+            self.assertNotIn(b'Get sign-in code', html)
+            self.assertIn(b'<button id="upload"', html)
+        with request(URL) as res:
+            self.assertIsInstance(json.load(res), list)
+        for endpoint, method in [("login", "POST"), ("login/desktop", "POST"),
+                                 ("login/confirm", "POST"), ("logout", "POST"), ("session", "GET")]:
+            with self.subTest(endpoint=endpoint), self.assertRaises(HTTPError) as err:
+                request(HOME+"api/"+endpoint, method, b"{}" if method=="POST" else None,
+                        headers={"X-Folio":"1"})
+            self.assertEqual(err.exception.code, 404)
+
+    def test_local_request_checks(self):
+        for headers in [{"Origin":"https://example.invalid"}, {"Sec-Fetch-Site":"cross-site"},
+                        {"Host":"example.invalid"}]:
+            with self.subTest(headers=headers), self.assertRaises(HTTPError) as err:
+                request(URL, headers=headers)
+            self.assertEqual(err.exception.code, 403)
+        with self.assertRaises(HTTPError) as err:
+            request(URL, "POST", b"")
+        self.assertEqual(err.exception.code, 403)
+
     def test_spanish(self):
         image = Image.new("RGB", (1600, 840), "#dadada")
         draw = ImageDraw.Draw(image)
@@ -53,7 +91,7 @@ class Workflow(unittest.TestCase):
             self.assertEqual(doc["language"], "spa")
             self.assertTrue(doc["cleanup"])
             self.assertFalse(doc["pdf"])
-            with urlopen(URL+path+"/pages/1") as res:
+            with request(URL+path+"/pages/1") as res:
                 page = Image.open(BytesIO(res.read()))
                 self.assertEqual(page.size, (1600,840))
                 self.assertEqual(page.mode, "L")
@@ -84,7 +122,7 @@ class Workflow(unittest.TestCase):
             self.assertEqual(doc["category"].lower(), "invoice")
             self.assertEqual([i["quantity"] for i in doc["items"]], ["1","32","4"])
             doc["items"][0]["description"] = "Edited item"
-            with urlopen(URL + path + "/pages/1") as result:
+            with request(URL + path + "/pages/1") as result:
                 self.assertEqual(result.read(3), b"\xff\xd8\xff")
             data = dict(category="Invoice", fields=[dict(label="Vendor",value="Corrected"),
                         dict(label="Invoice number", value="INV-TEST"), dict(label="Total due",value="$7,350.00"),
@@ -98,6 +136,15 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(doc["fields"], data["fields"])
                 self.assertEqual(doc["items"], data["items"])
                 if flag:
+                    with connect() as db:
+                        stored = db.execute("""SELECT d.original,p.preview,p.content,p.words,a.actor
+                                FROM documents d JOIN document_pages p ON d.id=p.doc
+                                JOIN audit_logs a ON d.id=a.document_id AND d.version=a.version
+                                WHERE d.id=%s""",(doc["id"],)).fetchone()
+                        self.assertFalse(stored[0].startswith(b"%PDF-"))
+                        self.assertFalse(stored[1].startswith(b"\xff\xd8"))
+                        self.assertEqual(stored[2:4],("",[]))
+                        self.assertEqual(stored[4], "local")
                     self.assertEqual(doc["invoice"]["version"], doc["version"])
                     self.assertEqual(doc["invoice"]["items"], 3)
                     self.assertEqual(doc["invoice"]["taxes"], 1)
