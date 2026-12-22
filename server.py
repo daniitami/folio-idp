@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+import accounting
 from idp import connect, start
 from pipeline import (Extraction, Product, Language, TESSDATA, aligned_rows, extract,
                       pages, prepare, recognize)
@@ -73,10 +74,13 @@ def process(key):
         except Exception as exc:
             logging.warning("Extraction failed for %s (%s)", key, type(exc).__name__)
             warning = "Qwen extraction failed. Check Ollama and retry, or enter fields manually."
-    query("""UPDATE documents SET category=%s, fields=%s, items=%s, warning=%s, status='Review',
-             version=version+1 WHERE id=%s""",
-          (result.category, Jsonb(result.model_dump()["fields"]),
-           Jsonb(result.model_dump()["items"]), warning, key))
+    with connect() as db:
+        db.row_factory = dict_row
+        db.execute("""UPDATE documents SET category=%s, fields=%s, items=%s, warning=%s, status='Review',
+                      version=version+1 WHERE id=%s""",
+                   (result.category, Jsonb(result.model_dump()["fields"]),
+                    Jsonb(result.model_dump()["items"]), warning, key))
+        accounting.snapshot(db, key, "extracted")
 
 
 def enqueue(name, data, sample=False, language="eng", rotation=0, cleanup=False):
@@ -103,6 +107,8 @@ async def lifespan(app):
     query("""CREATE TABLE IF NOT EXISTS document_pages (
         doc text REFERENCES documents ON DELETE CASCADE, num integer, preview bytea NOT NULL,
         content text NOT NULL, words jsonb NOT NULL, PRIMARY KEY(doc,num))""")
+    with connect() as db:
+        accounting.migrate(db)
     for row in query("SELECT id FROM documents WHERE status IN ('Queued','Reading','Extracting') ORDER BY created"):
         query("DELETE FROM document_pages WHERE doc=%s", (row["id"],))
         pool.submit(process, row["id"])
@@ -182,8 +188,14 @@ def upload(file: UploadFile, language: Language = "eng", rotation: Angle = "0", 
 @app.get("/api/docs/{key}")
 def detail(key: str):
     row = one(f"""SELECT {SUMMARY}, fields, items, language, rotation, cleanup,
-                  substring(original from 1 for 5) = %s AS pdf
-                  FROM documents WHERE id=%s""", (b"%PDF-", key))
+                  substring(original from 1 for 5) = %s AS pdf,
+                  (SELECT json_build_object(
+                      'number', i.invoice_number, 'total', i.total::text, 'currency', i.currency,
+                      'items', (SELECT count(*) FROM invoice_items WHERE document_id=d.id),
+                      'taxes', (SELECT count(*) FROM taxes WHERE document_id=d.id),
+                      'warnings', i.warnings, 'version', i.version)
+                   FROM invoices i WHERE i.document_id=d.id) AS invoice
+                  FROM documents d WHERE id=%s""", (b"%PDF-", key))
     row["pages"] = query("SELECT num,content,words FROM document_pages WHERE doc=%s ORDER BY num", (key,))
     return row
 
@@ -202,14 +214,11 @@ class Revision(Extraction):
 
 @app.put("/api/docs/{key}")
 def update(key: str, revision: Revision):
-    if not query("""UPDATE documents SET category=%s, fields=%s, items=coalesce(%s,items),
-                  status=%s, version=version+1
-                  WHERE id=%s AND status IN ('Review','Approved') AND version=%s RETURNING id""",
-                 (revision.category, Jsonb(revision.model_dump()["fields"]),
-                  Jsonb(revision.model_dump()["items"]) if revision.items is not None else None,
-                  "Approved" if revision.approved else "Review", key, revision.version)):
-        raise HTTPException(409, "Document changed. Reload to see the latest version.")
-    return {"saved": True}
+    with connect() as db:
+        saved = accounting.save_review(db, key, revision)
+        if not saved:
+            raise HTTPException(409, "Document changed. Reload to see the latest version.")
+        return saved
 
 
 @app.post("/api/docs/{key}/retry")
@@ -218,6 +227,7 @@ def retry(key: str, version: int, language: Language | None = None,
     if language:
         validate_language(language)
     with connect() as db:
+        db.row_factory = dict_row
         if not db.execute("""UPDATE documents SET status='Queued',warning='',fields='[]',items='[]',category='',
                          language=coalesce(%s,language),rotation=coalesce(%s,rotation),
                          cleanup=coalesce(%s,cleanup),
@@ -225,15 +235,20 @@ def retry(key: str, version: int, language: Language | None = None,
                          RETURNING id""", (language, int(rotation) if rotation else None, cleanup, key, version)).fetchone():
             raise HTTPException(409, "Reload before retrying.")
         db.execute("DELETE FROM document_pages WHERE doc=%s", (key,))
+        accounting.snapshot(db, key, "rescan_requested")
     pool.submit(process, key)
     return {"queued": True}
 
 
 @app.delete("/api/docs/{key}")
 def remove(key: str, version: int):
-    if not query("""DELETE FROM documents WHERE id=%s AND version=%s
-                 AND status IN ('Review','Approved','Failed') RETURNING id""", (key,version)):
-        raise HTTPException(409, "Document is busy or changed. Refresh and try again.")
+    with connect() as db:
+        db.row_factory = dict_row
+        if not db.execute("""SELECT id FROM documents WHERE id=%s AND version=%s
+                         AND status IN ('Review','Approved','Failed') FOR UPDATE""", (key,version)).fetchone():
+            raise HTTPException(409, "Document is busy or changed. Refresh and try again.")
+        accounting.unpublish(db, key)
+        db.execute("DELETE FROM documents WHERE id=%s", (key,))
     return {"deleted": True}
 
 

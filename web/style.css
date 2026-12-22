@@ -111,6 +111,10 @@ dialog::backdrop{background:#13163166}
 #scanError:not(:empty){padding:8px 0 16px}
 .scanSummary{margin:-6px 0 12px;min-height:32px}
 .scanSummary button,#addRow{color:var(--primary);font-size:13px}
+.invoiceSummary{background:#edf9f5;color:#12664d;border:1px solid #cdeade;border-radius:9px;padding:12px 14px;margin-bottom:18px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+.invoiceSummary details{color:#874e09;margin-top:6px}
+.invoiceSummary summary{cursor:pointer;font-weight:600}
+.invoiceSummary p{margin-top:5px}
 .tabs{gap:clamp(13px,1.5vw,25px)}
 .product{margin:14px 0;padding:12px 15px 17px;border:1px solid var(--line);border-radius:12px;background:#f9faff}
 .product b{font-size:13px;color:var(--primary)}

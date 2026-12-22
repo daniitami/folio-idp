@@ -204,6 +204,18 @@ function markValue(value,scroll){
  const img=$('paper').querySelector('img');
  if(img.complete)reveal();else img.onload=reveal;
 }
+function invoiceSummary(){
+ const invoice=doc.invoice;
+ if(!invoice)return '';
+ const total=[invoice.currency,invoice.total].filter(Boolean).join(' ');
+ const info=[invoice.number,invoice.total!==null?total:null,
+  invoice.items+' line item'+(invoice.items===1?'':'s'),
+  invoice.taxes+' tax '+(invoice.taxes===1?'entry':'entries')];
+ return `<div class="invoiceSummary"><b>${doc.sample?'Sample invoice saved':'Invoice saved'} · v${invoice.version}</b>
+ <div>${info.filter(Boolean).map(esc).join(' · ')}</div>
+ ${invoice.warnings.length?`<details><summary>Review ${invoice.warnings.length} data ${invoice.warnings.length===1?'issue':'issues'}</summary>
+ ${invoice.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')}<p>Reopen and approve again to update these values.</p></details>`:''}</div>`;
+}
 function edit(raw){
  $('products').classList.remove('active');
  const locked=doc.status==='Approved';
@@ -214,7 +226,7 @@ function edit(raw){
   editor.innerHTML='<p class="small">Tesseract · '+languages[doc.language]+'</p>'+doc.pages.map(p=>`<h3 style="margin-top:22px">Page ${p.num}</h3><pre>${esc(p.content)||'No text found'}</pre>`).join('');
   return;
  }
- editor.innerHTML=`${doc.warning?'<div class="notice">'+esc(doc.warning)+'</div>':''}
+ editor.innerHTML=`${invoiceSummary()}${doc.warning?'<div class="notice">'+esc(doc.warning)+'</div>':''}
  <div class="row scanSummary"><span class="small">OCR · ${languages[doc.language]}${doc.cleanup?" · Cleaned":""}</span>${locked?"":`<button id="retry" class="plain">${icon("retry",16)}Rescan</button>`}</div>
  <label>Document type<input id="category" maxlength="80" value="${esc(doc.category)}" ${locked?'readonly':''}></label>
  <div class="fieldhead"><h3>Extracted fields</h3>${locked?'':`<button id="add" class="plain">${icon('plus',16)}Add field</button>`}</div>
@@ -259,8 +271,12 @@ async function save(approved){
  const {category,fields,items,version,id}=doc;
  $('app').inert=true;
  try{
-  await api(base+'/'+id,'PUT',{category,fields,items,version,approved});
-  if(doc?.id===id){dirty=false;notify(approved?'Document approved':'Saved for review');await load(id)}
+  const saved=await api(base+'/'+id,'PUT',{category,fields,items,version,approved});
+  if(doc?.id===id){
+   dirty=false;
+   notify(saved.invoice?'Invoice approved and saved':approved?'Document approved':'Saved for review');
+   await load(id);
+  }
  }finally{$('app').inert=false}
 }
 async function init(){

@@ -86,7 +86,9 @@ class Workflow(unittest.TestCase):
             doc["items"][0]["description"] = "Edited item"
             with urlopen(URL + path + "/pages/1") as result:
                 self.assertEqual(result.read(3), b"\xff\xd8\xff")
-            data = dict(category="Invoice", fields=[dict(label="Test",value="Corrected")],
+            data = dict(category="Invoice", fields=[dict(label="Vendor",value="Corrected"),
+                        dict(label="Invoice number", value="INV-TEST"), dict(label="Total due",value="$7,350.00"),
+                        dict(label="Tax",value="$350.00")],
                         items=doc["items"], version=doc["version"], approved=False)
             for flag, expected in [(False, "Review"), (True, "Approved"), (False, "Review")]:
                 data["approved"] = flag
@@ -95,6 +97,14 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(doc["status"], expected)
                 self.assertEqual(doc["fields"], data["fields"])
                 self.assertEqual(doc["items"], data["items"])
+                if flag:
+                    self.assertEqual(doc["invoice"]["version"], doc["version"])
+                    self.assertEqual(doc["invoice"]["items"], 3)
+                    self.assertEqual(doc["invoice"]["taxes"], 1)
+                    self.assertEqual(doc["invoice"]["total"], "7350.00")
+                    self.assertFalse(doc["invoice"]["warnings"])
+                else:
+                    self.assertIsNone(doc["invoice"])
                 with self.assertRaises(HTTPError) as error:
                     call(path, "PUT", data)
                 self.assertEqual(error.exception.code, 409)
