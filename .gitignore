@@ -2,3 +2,6 @@
 __pycache__/
 .env
 .local/
+*.folio
+*.dump
+*.dpapi
