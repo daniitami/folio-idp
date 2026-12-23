@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 from urllib.request import Request, build_opener, ProxyHandler
 from urllib.error import HTTPError
 
-from example import invoice
+import example
 from pipeline import LocalOnly
 from idp import connect
 
@@ -178,7 +178,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(error.exception.code, 400)
 
     def test_invoice(self):
-        data = invoice() + b"\n% " + uuid4().hex.encode()
+        data = example.invoice() + b"\n% " + uuid4().hex.encode()
         with ThreadPoolExecutor(max_workers=2) as pool:
             uploads = list(pool.map(lambda _: call("", "POST", data), range(2)))
         self.assertEqual(sorted(r["duplicate"] for r in uploads), [False, True])
@@ -191,17 +191,17 @@ class Workflow(unittest.TestCase):
                     break
                 time.sleep(2)
             self.assertEqual(doc["status"], "Review")
-            self.assertIn("INV-2026-1048", doc["pages"][0]["content"])
+            self.assertIn(example.INVOICE_NUMBER, doc["pages"][0]["content"])
             self.assertTrue(0 <= doc["ocr_confidence"] <= 100)
             self.assertTrue(doc["fields"], doc["warning"])
             self.assertEqual(doc["category"].lower(), "invoice")
-            self.assertEqual([i["quantity"] for i in doc["items"]], ["1","32","4"])
+            self.assertEqual([i["quantity"] for i in doc["items"]], [line[1] for line in example.LINES])
             doc["items"][0]["description"] = "Edited item"
             with request(URL + path + "/pages/1") as result:
                 self.assertEqual(result.read(3), b"\xff\xd8\xff")
             data = dict(category="Invoice", fields=[dict(label="Vendor",value="Corrected "+uuid4().hex),
-                        dict(label="Invoice number", value="INV-TEST"), dict(label="Total due",value="$7,350.00"),
-                        dict(label="Tax",value="$350.00")],
+                        dict(label="Invoice number", value="INV-TEST"), dict(label="Total due",value=example.TOTAL),
+                        dict(label="Tax",value=example.TAX)],
                         items=doc["items"], version=doc["version"], approved=False)
             for flag, expected in [(False, "Review"), (True, "Approved"), (False, "Review")]:
                 data["approved"] = flag
@@ -221,9 +221,9 @@ class Workflow(unittest.TestCase):
                         self.assertEqual(stored[2:4],("",[]))
                         self.assertEqual(stored[4], "local")
                     self.assertEqual(doc["invoice"]["version"], doc["version"])
-                    self.assertEqual(doc["invoice"]["items"], 3)
+                    self.assertEqual(doc["invoice"]["items"], len(example.LINES))
                     self.assertEqual(doc["invoice"]["taxes"], 1)
-                    self.assertEqual(doc["invoice"]["total"], "7350.00")
+                    self.assertEqual(doc["invoice"]["total"], example.TOTAL.removeprefix("$").replace(",", ""))
                     self.assertFalse(doc["invoice"]["warnings"])
                 else:
                     self.assertIsNone(doc["invoice"])

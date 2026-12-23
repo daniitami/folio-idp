@@ -64,4 +64,4 @@ WHERE NOT i.is_sample
 ORDER BY i.issue_date DESC NULLS LAST;
 ```
 
-Use standard labels such as Vendor, Invoice number, Issue date, Currency and Total, or Proveedor, Número de factura, Fecha de emisión, Moneda and Total a pagar. Unmapped labels stay in JSONB. Use ISO dates such as 2026-12-01 for clarity. Ambiguous dates in bilingual mode and ambiguous amounts like 1,234 stay null in the typed columns. Enter 1234 or 1,234.00 to specify one thousand two hundred thirty-four.
+Use standard labels such as Vendor, Invoice number, Issue date, Currency and Total, or Proveedor, Número de factura, Fecha de emisión, Moneda and Total a pagar. Unmapped labels stay in JSONB. Use ISO dates in `YYYY-MM-DD` format for clarity. Ambiguous dates in bilingual mode and ambiguous amounts like 1,234 stay null in the typed columns. Enter 1234 or 1,234.00 to specify one thousand two hundred thirty-four.

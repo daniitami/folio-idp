@@ -8,9 +8,14 @@
 
 Folio turns scans into records you can check against the original page. Find a Spanish invoice with an English search, jump from a contract summary to the clause it quotes, or send approved line items to another app. OCR, AI inference and storage run on your Windows PC. You choose whether to enable outbound delivery.
 
-![Folio highlighting invoice number INV-2026-1048 on the sample Meridian invoice beside its editable fields](docs/review.png)
+<details>
+<summary><strong>View the sample invoice</strong></summary>
 
-*Try the [fictional Meridian invoice](example.py) in the [quick start](#quick-start). The screenshot shows reviewed values. Your model’s first pass may differ.*
+![Sample invoice with a highlighted source and editable fields](docs/review.png)
+
+[Try the sample locally](#3-try-the-sample)
+
+</details>
 
 ## From upload to approval
 
@@ -28,7 +33,7 @@ For reporting, query vendors, invoices, taxes and line items directly. Reopening
 
 ## Search across languages and check contract terms
 
-**Find a document by meaning.** In **Documents**, search for *fuel purchases* and press **Enter**. A Spanish invoice containing *gas licuado de petróleo* can appear even when the English words never occur in the scan. Open the matching passage to see its source page. [How semantic search works](docs/review.md#semantic-search)
+**Find a document by meaning.** In **Documents**, enter a phrase in English or Spanish and press **Enter**. Folio can find related passages in either language. Open a result to see its source page. [How semantic search works](docs/review.md#semantic-search)
 
 **Check a cancellation deadline.** Open a contract and choose **Summary → Summarize contract**. Review parties, dates, payments, obligations, renewal and termination. Expand **Source** and choose **Show page** to verify a notice period against the scanned clause. [How Folio checks quotations](docs/review.md#contract-summaries)
 
@@ -36,9 +41,12 @@ For reporting, query vendors, invoices, taxes and line items directly. Reopening
 
 Open **Integrations → Set up simulator** to try a delivery on your PC. Select a document type, map reviewed fields to JSON keys and preview the result. Every connection starts paused.
 
-![Folio Integrations with a simulated invoice delivery marked successful and a paused read-only contract API](docs/integrations.png)
+<details>
+<summary><strong>View a sample delivery</strong></summary>
 
-*Fictional records in the local simulator. No external service received this invoice.*
+![Sample delivery in the local simulator](docs/integrations.png)
+
+</details>
 
 | Connection | When to use it |
 | --- | --- |
@@ -87,12 +95,14 @@ Create `.local\tessdata` in the project folder. Place both [spa.traineddata](htt
 <details>
 <summary><strong>Enable local AI extraction, summaries and semantic search</strong></summary>
 
-With Ollama running, fetch the models for the features you want. These commands download model weights separately from Folio.
+With Ollama running, use [Qwen3.5 9B](https://ollama.com/library/qwen3.5:9b) for classification, extraction and contract summaries. The second command installs the embedding model for semantic search.
 
 ```powershell
-ollama pull huihui_ai/qwen3.5-abliterated:9b
+ollama pull qwen3.5:9b
 ollama pull qwen3-embedding:0.6b
 ```
+
+Folio defaults to `qwen3.5:9b`. To use a different installed chat model, put its Ollama tag in `.local/chat-model.txt` and restart Folio. Git ignores this local setting.
 
 Folio sends up to the first 10,000 OCR characters for initial extraction to Ollama at `127.0.0.1:11434`. Search and contract summaries process all readable pages in sections. Check every page of longer documents before approval. Folio never pulls models automatically.
 
@@ -104,7 +114,7 @@ Folio sends up to the first 10,000 OCR characters for initial extraction to Olla
 .\.venv\Scripts\python.exe -s server.py --sample
 ```
 
-Open [Folio on this PC](http://127.0.0.1:8765/). The sample is created only when the database is empty. Check the three product lines and the **$7,350.00** total, then approve the invoice to see its saved summary. Folio excludes built-in samples from integrations. To try the queue without uploading a file, enable a local simulator and choose **Run test**.
+Open [Folio on this PC](http://127.0.0.1:8765/). Folio creates a [sample invoice](example.py) only when the database is empty. Compare the extracted fields with the original, make any corrections and approve the invoice to see its saved summary. Folio excludes built-in samples from integrations. To try the queue without uploading a file, enable a local simulator and choose **Run test**.
 
 For everyday use, double-click **Start Folio.cmd**. Run one server at a time. Press **Ctrl+C** in its terminal to stop it. To stop the database afterward, run `.\.venv\Scripts\python.exe idp.py stop`.
 

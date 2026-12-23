@@ -12,8 +12,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from idp import OCR
 
-MODEL = "huihui_ai/qwen3.5-abliterated:9b"
-TESSDATA = Path(__file__).parent / ".local" / "tessdata"
+LOCAL = Path(__file__).parent / ".local"
+CHAT_MODEL_FILE = LOCAL / "chat-model.txt"
+MODEL = "qwen3.5:9b"
+if CHAT_MODEL_FILE.is_file():
+    MODEL = CHAT_MODEL_FILE.read_text(encoding="utf-8-sig").strip() or MODEL
+TESSDATA = LOCAL / "tessdata"
 Language = Literal["eng", "spa", "spa+eng"]
 
 

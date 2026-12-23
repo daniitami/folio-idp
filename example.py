@@ -2,6 +2,16 @@
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 
+FILENAME = "Meridian_Invoice_1048.pdf"
+INVOICE_NUMBER = "INV-2026-1048"
+LINES = (
+    ("Brand identity design", "1", "$2,400.00", "$2,400.00"),
+    ("Website development", "32", "$125.00", "$4,000.00"),
+    ("Design consultation", "4", "$150.00", "$600.00"),
+)
+TAX = "$350.00"
+TOTAL = "$7,350.00"
+
 
 def invoice():
     page = Image.new("RGB", (1700, 2200), "white")
@@ -22,7 +32,7 @@ def invoice():
     write(120, 288, "Meridian Studio LLC", 38, True)
     write(120, 353, "482 Pine Street, Suite 200", 35, False, muted)
     write(120, 411, "Portland, OR 97204", 35, False, muted)
-    for i, (label, value) in enumerate([("Invoice number", "INV-2026-1048"),
+    for i, (label, value) in enumerate([("Invoice number", INVOICE_NUMBER),
                                        ("Issue date", "Dec 01, 2026"),
                                        ("Due date", "Dec 31, 2026")]):
         write(940, 288 + 66*i, label, 35, False, muted)
@@ -33,16 +43,13 @@ def invoice():
     write(120, 752, "210 Market Street", 35, False, muted)
     write(120, 810, "San Francisco, CA 94105", 35, False, muted)
     draw.rounded_rectangle((120, 958, 1580, 1068), radius=10, fill="#eff4fc")
-    for i, row in enumerate([("Description", "Qty", "Rate", "Amount"),
-                             ("Brand identity design", "1", "$2,400.00", "$2,400.00"),
-                             ("Website development", "32", "$125.00", "$4,000.00"),
-                             ("Design consultation", "4", "$150.00", "$600.00")]):
+    for i, row in enumerate([("Description", "Qty", "Rate", "Amount"), *LINES]):
         for j, value in enumerate(row):
             write([158, 894, 1200, 1542][j], 998 + i*130, value, 35, not i, navy, j>0)
         if i:
             line(1068+i*130)
-    for i, (label, value) in enumerate([("Subtotal", "$7,000.00"), ("Tax (5%)", "$350.00"),
-                                        ("Total due (USD)", "$7,350.00")]):
+    for i, (label, value) in enumerate([("Subtotal", "$7,000.00"), ("Tax (5%)", TAX),
+                                        ("Total due (USD)", TOTAL)]):
         for x, s in [(870, label), (1542, value)]:
             write(x, 1540 + 100*i, s, 44 if i==2 else 35, i==2, blue if i==2 else navy, x==1542)
     line(1890)

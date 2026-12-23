@@ -169,8 +169,8 @@ async def lifespan(app):
         query("DELETE FROM document_pages WHERE doc=%s", (row["id"],))
         pool.submit(process, row["id"])
     if "--sample" in sys.argv and not query("SELECT id FROM documents LIMIT 1"):
-        from example import invoice
-        enqueue("Meridian_Invoice_1048.pdf", invoice(), True)
+        import example
+        enqueue(example.FILENAME, example.invoice(), True)
     try:
         yield
     finally:
