@@ -1,43 +1,52 @@
 <div align="center">
   <img src="docs/folio.svg" width="58" alt="">
   <h1>Folio</h1>
-  <p><strong>Turn scanned invoices into PostgreSQL records you can check against the page.</strong></p>
-  <p>Windows · English &amp; Español · Local AI · <a href="LICENSE">MIT license</a></p>
-  <p><a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="docs/review.md">Review &amp; SQL</a> &nbsp;·&nbsp; <a href="docs/storage.md">Backups</a> &nbsp;·&nbsp; <a href="CONTRIBUTING.md">Contribute</a></p>
+  <p><strong>Local document intelligence for English and Spanish paperwork</strong></p>
+  <p>Windows · Tesseract OCR · Qwen via Ollama · PostgreSQL · <a href="LICENSE">MIT license</a></p>
+  <p><a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="docs/review.md">Review &amp; SQL</a> &nbsp;·&nbsp; <a href="docs/integrations.md">Integrations &amp; API</a> &nbsp;·&nbsp; <a href="docs/storage.md">Backups</a> &nbsp;·&nbsp; <a href="CONTRIBUTING.md">Contribute</a></p>
 </div>
 
-Folio reads PDFs and photos on your PC. Tesseract finds the text, Qwen suggests fields and line items through Ollama, and you decide what to approve. Click an invoice number to see where it came from. Open **Products** to check quantities, prices and totals.
+Folio turns scans into records you can check against the original page. Find a Spanish invoice with an English search, jump from a contract summary to the clause it quotes, or send approved line items to another app. OCR, AI inference and storage run on your Windows PC. You choose whether to enable outbound delivery.
 
-![Folio showing the sample Meridian invoice with INV-2026-1048 highlighted beside its editable invoice number](docs/review.png)
+![Folio highlighting invoice number INV-2026-1048 on the sample Meridian invoice beside its editable fields](docs/review.png)
 
-*Try it with the [synthetic Meridian invoice](example.py). The screenshot shows reviewed example values. Your model's first pass may differ.*
+*Try the [fictional Meridian invoice](example.py) in the [quick start](#quick-start). The screenshot shows reviewed values. Your model’s first pass may differ.*
 
-## From photo to approved invoice
+## From upload to approval
 
-| Step | What you can do |
+| Step | What Folio does |
 | --- | --- |
-| **Prepare** | Rotate a sideways photo, reduce shadows and preview the result. Choose English, Spanish or both for each file. |
-| **Check** | Review OCR confidence for fields and products. Compare repeated values and low scores with the original page. |
-| **Correct** | Edit labels, add a missing product or fix an SKU. Save a draft, export JSON or rescan the original. |
-| **Approve** | Set the type to **Invoice** or **Factura**. Folio writes reviewed JSONB and relational invoice records in one transaction. |
+| **Import** | Upload PDFs, PNGs or JPEGs. Rotate a photo, reduce shadows and preview the cleaned scan. |
+| **Read** | Tesseract recognizes English, Spanish or both. A background queue processes uploads and resumes interrupted scans when Folio restarts. |
+| **Classify** | Qwen suggests a document type such as invoice, receipt or contract. You can change it during review. |
+| **Extract** | Get editable fields and product lines with codes, descriptions, quantities, unit prices and amounts. |
+| **Check duplicates** | Identical uploads open the existing record. Different scans of a likely matching invoice trigger a [duplicate warning](docs/review.md#duplicate-checks) before approval. |
+| **Check confidence** | See [OCR scores](docs/review.md#ocr-confidence) for the document, fields and product cells. Click a value to locate it on the page. A clear scan can still put a value in the wrong field. |
+| **Review and approve** | Correct values, save a draft or export JSON. Approving an invoice saves the reviewed JSONB and relational records in one PostgreSQL transaction. |
 
-Folio skips identical uploads and [flags potential duplicate invoices](docs/review.md#duplicate-checks) before approval. [OCR confidence](docs/review.md#ocr-confidence) helps you find text worth checking. You still decide whether the value belongs in that field.
+For reporting, query vendors, invoices, taxes and line items directly. Reopening an invoice removes it from current reports until you approve it again. The version history keeps earlier reviews. [Explore the schema and a sample SQL query →](docs/review.md#approved-invoices)
 
-## Search by meaning and review contracts
+## Search across languages and check contract terms
 
-In **Documents**, type a phrase like *fuel purchases* and press **Enter** or choose **Semantic search**. Folio can find a Spanish invoice for *gas licuado de petróleo* even if the English words never appear. Results show a matching passage. Select a filename to open its source page.
+**Find a document by meaning.** In **Documents**, search for *fuel purchases* and press **Enter**. A Spanish invoice containing *gas licuado de petróleo* can appear even when the English words never occur in the scan. Open the matching passage to see its source page. [How semantic search works](docs/review.md#semantic-search)
 
-Open a contract and choose **Summary → Summarize contract** to review parties, dates, payment terms, obligations, renewal and termination. Expand a source to read its OCR quotation and jump to the page. [See how search and summaries work](docs/review.md#semantic-search).
+**Check a cancellation deadline.** Open a contract and choose **Summary → Summarize contract**. Review parties, dates, payments, obligations, renewal and termination. Expand **Source** and choose **Show page** to verify a notice period against the scanned clause. [How Folio checks quotations](docs/review.md#contract-summaries)
 
-## Invoice reporting
+## Connect approved records to other apps
 
-Reopening an invoice removes it from current reports until you approve it again. Custom fields stay in JSONB. See [how vendors, taxes and line items are stored](docs/review.md#approved-invoices) for a reporting query and examples in both languages.
+Open **Integrations → Set up simulator** to try a delivery on your PC. Select a document type, map reviewed fields to JSON keys and preview the result. Every connection starts paused.
 
-## Connect approved documents
+![Folio Integrations with a simulated invoice delivery marked successful and a paused read-only contract API](docs/integrations.png)
 
-Open **Integrations → Set up simulator** to try a delivery entirely on your PC. Map reviewed values to JSON fields, preview a record, then send it manually or queue future approvals. Track retries and corrections in the delivery queue.
+*Fictional records in the local simulator. No external service received this invoice.*
 
-To connect another app, choose an **HTTPS webhook** or the **read-only local API**. All connections start paused. An enabled webhook can send the approved fields you select outside your PC. [See setup, example payloads and recovery](docs/integrations.md).
+| Connection | When to use it |
+| --- | --- |
+| [Local simulator](docs/integrations.md#try-a-delivery-locally) | Test a mapping and follow a delivery through the queue without network traffic. |
+| [HTTPS webhook](docs/integrations.md#send-to-a-webhook) | Send selected fields manually or automatically on future approvals. Track attempts, scheduled retries and corrections. |
+| [Read-only REST API](docs/integrations.md#read-approved-data-on-this-pc) | Let a local client retrieve approved records through `GET /api/v1/documents` using a scoped bearer key. |
+
+**CRM support** works through a compatible webhook receiver or a local client that reads the API. Folio has no built-in Salesforce, HubSpot or Zoho connector. An enabled webhook can send mapped data outside your PC. [Review the payload and retry rules](docs/integrations.md#delivery-and-corrections) before connecting a live system.
 
 ## Quick start
 
@@ -53,7 +62,7 @@ Folio is a Windows prototype for a trusted PC. It runs a local web app and a sep
 | Python 3.14 | Install Python with the Windows `py` launcher. |
 | PostgreSQL 17 | Install the server and command-line tools. Folio starts its own cluster on port `55432`. |
 | Tesseract OCR | Install Tesseract with English language data. See below for Spanish. |
-| Ollama · optional | The local Qwen chat model powers extraction and summaries. Semantic search uses a separate embedding model. |
+| Ollama · optional | The local Qwen chat model powers classification, extraction and summaries. Semantic search uses a separate embedding model. |
 
 If PostgreSQL or Tesseract is installed outside its default location, set `PG_BIN` to the PostgreSQL **bin directory** or `TESSERACT_CMD` to the full path of **tesseract.exe** before launching Folio.
 
@@ -95,7 +104,7 @@ Folio sends up to the first 10,000 OCR characters for initial extraction to Olla
 .\.venv\Scripts\python.exe -s server.py --sample
 ```
 
-Open [Folio on this PC](http://127.0.0.1:8765/). The sample is created only when the database is empty. Check the three product lines and the **$7,350.00** total, then approve the invoice to see its saved summary.
+Open [Folio on this PC](http://127.0.0.1:8765/). The sample is created only when the database is empty. Check the three product lines and the **$7,350.00** total, then approve the invoice to see its saved summary. Folio excludes built-in samples from integrations. To try the queue without uploading a file, enable a local simulator and choose **Run test**.
 
 For everyday use, double-click **Start Folio.cmd**. Run one server at a time. Press **Ctrl+C** in its terminal to stop it. To stop the database afterward, run `.\.venv\Scripts\python.exe idp.py stop`.
 
