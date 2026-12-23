@@ -8,14 +8,9 @@
 
 Folio turns scans into records you can check against the original page. Find a Spanish invoice with an English search, jump from a contract summary to the clause it quotes, or send approved line items to another app. OCR, AI inference and storage run on your Windows PC. You choose whether to enable outbound delivery.
 
-<details>
-<summary><strong>View the sample invoice</strong></summary>
+![Folio review screen with the original document on the left and editable fields on the right](docs/review.png)
 
-![Sample invoice with a highlighted source and editable fields](docs/review.png)
-
-[Try the sample locally](#3-try-the-sample)
-
-</details>
+*Select an extracted value to highlight its source on the page. Correct it before approving the document.*
 
 ## From upload to approval
 
@@ -41,12 +36,9 @@ For reporting, query vendors, invoices, taxes and line items directly. Reopening
 
 Open **Integrations → Set up simulator** to try a delivery on your PC. Select a document type, map reviewed fields to JSON keys and preview the result. Every connection starts paused.
 
-<details>
-<summary><strong>View a sample delivery</strong></summary>
+![Folio Integrations dashboard with connection settings above the delivery queue](docs/integrations.png)
 
-![Sample delivery in the local simulator](docs/integrations.png)
-
-</details>
+*See which connections are active and track each delivery through the queue.*
 
 | Connection | When to use it |
 | --- | --- |
