@@ -9,11 +9,40 @@ def pack_page(key, num, preview, text, words):
     return (seal(preview, f"preview/{key}/{num}"), seal(raw, f"ocr/{key}/{num}"))
 
 
+def page_text(db, key):
+    """Read OCR in page order without exposing word coordinates to the models."""
+    pages = db.execute("SELECT num,protected_ocr FROM document_pages WHERE doc=%s ORDER BY num", (key,))
+    return [(p["num"], json.loads(unseal(p["protected_ocr"], f"ocr/{key}/{p['num']}"))[0])
+            for p in pages]
+
+
+def chunks(text, size, overlap):
+    """Split at whitespace when possible, keeping context at the boundary."""
+    start = 0
+    while start < len(text):
+        end = start+size
+        if end >= len(text):
+            yield text[start:]
+            return
+        cut = max(text.rfind(c, start+size//2, end) for c in (" ", "\n"))
+        end = end if cut < 0 else cut
+        yield text[start:end]
+        start = end-overlap
+
+
 def migrate(db):
     db.execute("""ALTER TABLE documents
         ADD COLUMN IF NOT EXISTS is_pdf boolean,
         ADD COLUMN IF NOT EXISTS submitted_by text NOT NULL DEFAULT 'legacy'""")
     db.execute("ALTER TABLE document_pages ADD COLUMN IF NOT EXISTS protected_ocr bytea")
+    db.execute("""CREATE TABLE IF NOT EXISTS search_vectors (
+        doc text PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        version integer NOT NULL, model text NOT NULL, protected_data bytea NOT NULL)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS contract_summaries (
+        doc text PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        job text NOT NULL, status text NOT NULL, completed integer NOT NULL DEFAULT 0,
+        sections integer NOT NULL DEFAULT 0, protected_data bytea)""")
+    db.execute("UPDATE contract_summaries SET status='Failed' WHERE status='Running'")
     db.execute("""CREATE TABLE IF NOT EXISTS security_events (
         id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
         occurred_at timestamptz NOT NULL DEFAULT now(), actor text NOT NULL,

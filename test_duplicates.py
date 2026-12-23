@@ -16,7 +16,7 @@ import server
 import storage
 
 
-class Duplicates(unittest.TestCase):
+class IsolatedLibrary(unittest.TestCase):
     def setUp(self):
         db = self.db = connect()
         self.addCleanup(db.close)
@@ -52,6 +52,8 @@ class Duplicates(unittest.TestCase):
         return server.update(key, server.Revision(category='Invoice',fields=self.fields,
                              approved=approved,version=version,**extra))
 
+
+class Duplicates(IsolatedLibrary):
     def test_migration_and_reupload(self):
         self.add('legacy', b'a')
         duplicates.migrate(self.db)

@@ -21,7 +21,9 @@ from psycopg.types.json import Jsonb
 import accounting
 import access
 import backups
+import contracts
 import duplicates
+import semantic
 import protection
 import storage
 import worker
@@ -32,6 +34,7 @@ WEB = Path(__file__).parent / "web"
 SUMMARY = "id, name, sample, status, category, created, version, warning"
 LIMIT = 20 * 1024 * 1024
 pool = ThreadPoolExecutor(max_workers=1)
+summary_pool = ThreadPoolExecutor(max_workers=1)
 Angle = Literal["0", "90", "180", "270"]
 
 
@@ -160,6 +163,7 @@ async def lifespan(app):
         with suppress(asyncio.CancelledError):
             await task
         pool.shutdown()
+        summary_pool.shutdown(cancel_futures=True)
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -213,6 +217,42 @@ def inbox():
     return query(f"""SELECT {SUMMARY}, EXISTS(SELECT 1 FROM document_matches m
                      WHERE m.source_id=d.id) AS possible_duplicate
                      FROM documents d ORDER BY created DESC""")
+
+
+@app.post("/api/search")
+def search(body: semantic.Search):
+    if not semantic.lock.acquire(blocking=False):
+        raise HTTPException(429, "Another search is indexing documents. Try again shortly.")
+    try:
+        return semantic.search(body.query)
+    except Exception as exc:
+        logging.warning("Search failed (%s)", type(exc).__name__)
+        raise HTTPException(503, f"Semantic search unavailable. Check Ollama and {semantic.MODEL}. "
+                                 "You can still search filenames and types.") from exc
+    finally:
+        semantic.lock.release()
+
+
+@app.post("/api/docs/{key}/summary", status_code=202)
+def summarize(key: str, version: int):
+    with connect() as db:
+        db.row_factory = dict_row
+        try:
+            job = contracts.reserve(db, key, version)
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+    if job:
+        summary_pool.submit(contracts.generate, key, job)
+    return {"status":"Running"}
+
+
+@app.get("/api/docs/{key}/summary")
+def summary_status(key: str):
+    with connect() as db:
+        db.row_factory = dict_row
+        if not db.execute("SELECT id FROM documents WHERE id=%s", (key,)).fetchone():
+            raise HTTPException(404, "Document not found")
+        return contracts.read(db, key)
 
 
 def read_file(file):
@@ -270,6 +310,7 @@ def detail(key: str):
     with connect() as db:
         db.row_factory = dict_row
         row["duplicates"] = duplicates.matches(db, key)
+        row["contract_summary"] = contracts.read(db, key)
     total = count = 0
     for page in row["pages"]:
         raw = protection.unseal(page.pop("protected_ocr"), f"ocr/{key}/{page['num']}")
@@ -305,6 +346,7 @@ def update(key: str, revision: Revision):
         if not saved:
             raise HTTPException(409, "Document changed. Reload to see the latest version.")
         duplicates.refresh(db, key)
+        db.execute("DELETE FROM search_vectors WHERE doc=%s", (key,))
         if revision.approved:
             conflicts = duplicates.matches(db, key, approved_only=True)
             if conflicts:
@@ -331,6 +373,8 @@ def retry(key: str, version: int, language: Language | None = None,
                          RETURNING id""", (LOCAL_ACTOR, language, int(rotation) if rotation else None, cleanup, key, version)).fetchone():
             raise HTTPException(409, "Reload before retrying.")
         db.execute("DELETE FROM document_pages WHERE doc=%s", (key,))
+        db.execute("DELETE FROM search_vectors WHERE doc=%s", (key,))
+        db.execute("DELETE FROM contract_summaries WHERE doc=%s", (key,))
         accounting.snapshot(db, key, "rescan_requested", LOCAL_ACTOR)
         duplicates.refresh(db, key)
     pool.submit(process, key)

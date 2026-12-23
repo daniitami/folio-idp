@@ -10,6 +10,22 @@
 4. Use **Products** to review or edit the description, code, quantity, unit price and amount for each product. Save or approve. Use **Fields → Rescan** to process an older file from its original. Reopen approved files first. Rescanning replaces previous edits and products after confirmation.
 5. **Export** downloads JSON with the current fields and page text. Unsaved edits appear as a draft.
 
+## Semantic search
+
+Typing in **Documents** filters filenames and document types immediately. Press **Enter** or select **Semantic search** to rank the saved fields, product details and OCR passages of documents in review or approved. You can search in English or Spanish. Use the status filter to narrow results. Choose **Clear search** to return to the full list.
+
+The first query builds a local index, including older scans. Allow time for Ollama to load the model. Subsequent searches reuse encrypted embeddings until you save or rescan a document. Exact text appears first, then related passages with cosine similarity of at least 0.35. The threshold is a heuristic. Some relevant results may be missed. This is retrieval by meaning and does not calculate date ranges or answer questions about totals.
+
+Each document appears once with an excerpt. Click the filename to open the matching page. **Saved details** means the match came from the filename, category, fields or products. If you edit a document or a queued scan finishes, search again for updated results.
+
+## Contract summaries
+
+Open **Summary** on a scanned document and choose **Summarize contract**. You can use this even if the document type was misclassified. The job runs in the background, so you can return later. Folio uses the OCR text rather than edited fields. The original, approval status and invoice data stay unchanged.
+
+The local model summarizes in the document language. Folio keeps findings only when their quoted text occurs on the specified OCR page. Expand **Source** to see the quote and choose **Show page** to compare the scan. Repeated clauses, scan errors and context split across sections can affect the result. A matching quote does not establish that the model interpreted it correctly. Check terms against the original before relying on them.
+
+**Regenerate summary** requests another pass. The last completed summary is included in JSON exports. Rescanning removes the old summary. If a job is interrupted, open **Summary** and try again. For model setup see the [quick start](../README.md#quick-start).
+
 ## Duplicate checks
 
 Folio fingerprints the original bytes with SHA-256 before it queues a scan. Uploading the same file again, even under a different name or with different scan settings, returns the existing record. Use **Rescan** to change OCR settings. The migration indexes existing files without deleting or merging them. Sample files are checked separately.

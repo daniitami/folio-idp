@@ -22,7 +22,8 @@ def request(url, method="GET", body=None, headers=None):
     headers = dict(headers or {})
     headers.setdefault("Host", "127.0.0.1:8765")
     try:
-        return opener.open(Request(url, body, headers, method=method), timeout=30)
+        return opener.open(Request(url, body, headers, method=method),
+                           timeout=360 if url==HOME+"api/search" else 30)
     except HTTPError as error:
         error.close()
         raise
@@ -34,7 +35,7 @@ def call(path="", method="GET", body=None):
         headers["Content-Type"] = "multipart/form-data; boundary=folio-test"
         body = (b'--folio-test\r\nContent-Disposition: form-data; name="file"; filename="test.pdf"\r\n'
                 b'Content-Type: application/pdf\r\n\r\n' + body + b'\r\n--folio-test--\r\n')
-    elif body:
+    elif body is not None:
         headers["Content-Type"] = "application/json"
         body = json.dumps(body).encode()
     with request(URL+path, method, body, headers=headers) as res:
@@ -42,6 +43,54 @@ def call(path="", method="GET", body=None):
 
 
 class Workflow(unittest.TestCase):
+    def test_contract_and_search(self):
+        image = Image.new("RGB", (1650, 850), "white")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.truetype("segoeui.ttf", 34)
+        for i, line in enumerate([
+            "CONTRATO DE SERVICIOS DE JARDINERÍA",
+            "Jardines Azul se obliga a mantener el jardín de Casa Verde.",
+            "Casa Verde pagará 850 euros al mes por el servicio.",
+            "El contrato comienza el 1 de mayo de 2026 y vence el 30 de abril de 2027.",
+            "Cualquiera de las partes puede cancelar el contrato con 30 días de aviso escrito.",
+            "El contrato no se renueva automáticamente.",
+        ]):
+            draw.text((80, 60+95*i), line, "black", font)
+        out = BytesIO()
+        image.save(out, "PDF", resolution=200)
+        uploaded = call("?language=spa","POST",out.getvalue()+b"\n% "+uuid4().hex.encode())
+        self.assertFalse(uploaded["duplicate"])
+        path = "/" + uploaded["id"]
+        try:
+            for _ in range(180):
+                doc = call(path)
+                if doc["status"] in ("Review","Failed"):
+                    break
+                time.sleep(2)
+            self.assertEqual(doc["status"],"Review")
+            with request(HOME+"api/search","POST",b'{"query":"gardening service agreement"}',
+                         headers={"X-Folio":"1","Content-Type":"application/json"}) as res:
+                hits = json.load(res)
+            self.assertTrue(any(hit["id"]==doc["id"] and not hit["exact"] for hit in hits))
+            call(path+"/summary?version="+str(doc["version"]),"POST",{})
+            for _ in range(180):
+                state = call(path+"/summary")
+                if state["status"] != "Running":
+                    break
+                time.sleep(2)
+            self.assertEqual(state["status"],"Ready")
+            self.assertTrue(state["result"]["terms"])
+            for term in state["result"]["terms"]:
+                self.assertEqual(term["page"],1)
+                self.assertIn(" ".join(term["quote"].split())," ".join(doc["pages"][0]["content"].split()))
+            current = call(path)
+            self.assertEqual(current["contract_summary"],state)
+            self.assertEqual(current["version"],doc["version"])
+        finally:
+            doc = call(path)
+            if doc["status"] in ("Review","Approved","Failed"):
+                call(path+"?version="+str(doc["version"]), "DELETE")
+
     def test_direct_access(self):
         with request(HOME) as page:
             html = page.read()

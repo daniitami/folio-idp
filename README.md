@@ -23,6 +23,14 @@ Folio reads PDFs and photos on your PC. Tesseract finds the text, Qwen suggests 
 
 Folio skips identical uploads and [flags potential duplicate invoices](docs/review.md#duplicate-checks) before approval. [OCR confidence](docs/review.md#ocr-confidence) helps you find text worth checking. You still decide whether the value belongs in that field.
 
+## Search by meaning and review contracts
+
+In **Documents**, type a phrase like *fuel purchases* and press **Enter** or choose **Semantic search**. Folio can find a Spanish invoice for *gas licuado de petróleo* even if the English words never appear. Results show a matching passage. Select a filename to open its source page.
+
+Open a contract and choose **Summary → Summarize contract** to review parties, dates, payment terms, obligations, renewal and termination. Expand a source to read its OCR quotation and jump to the page. [See how search and summaries work](docs/review.md#semantic-search).
+
+## Invoice reporting
+
 Reopening an invoice removes it from current reports until you approve it again. Custom fields stay in JSONB. See [how vendors, taxes and line items are stored](docs/review.md#approved-invoices) for a reporting query and examples in both languages.
 
 ## Quick start
@@ -39,7 +47,7 @@ Folio is a Windows prototype for a trusted PC. It runs a local web app and a sep
 | Python 3.14 | Install Python with the Windows `py` launcher. |
 | PostgreSQL 17 | Install the server and command-line tools. Folio starts its own cluster on port `55432`. |
 | Tesseract OCR | Install Tesseract with English language data. See below for Spanish. |
-| Ollama · optional | For automatic extraction, run Ollama locally with the model specified in [pipeline.py](pipeline.py). |
+| Ollama · optional | The local Qwen chat model powers extraction and summaries. Semantic search uses a separate embedding model. |
 
 If PostgreSQL or Tesseract is installed outside its default location, set `PG_BIN` to the PostgreSQL **bin directory** or `TESSERACT_CMD` to the full path of **tesseract.exe** before launching Folio.
 
@@ -62,15 +70,16 @@ Create `.local\tessdata` in the project folder. Place both [spa.traineddata](htt
 </details>
 
 <details>
-<summary><strong>Enable local AI extraction</strong></summary>
+<summary><strong>Enable local AI extraction, summaries and semantic search</strong></summary>
 
-With Ollama running, fetch the configured model once. This command downloads model weights separately from Folio.
+With Ollama running, fetch the models for the features you want. These commands download model weights separately from Folio.
 
 ```powershell
 ollama pull huihui_ai/qwen3.5-abliterated:9b
+ollama pull qwen3-embedding:0.6b
 ```
 
-Folio sends up to the first 10,000 characters of OCR text to Ollama at `127.0.0.1:11434`. Check every page of longer documents before approval.
+Folio sends up to the first 10,000 OCR characters for initial extraction to Ollama at `127.0.0.1:11434`. Search and contract summaries process all readable pages in sections. Check every page of longer documents before approval. Folio never pulls models automatically.
 
 </details>
 

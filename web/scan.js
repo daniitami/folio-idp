@@ -107,6 +107,7 @@ async function submitScans(){
   }
   localStorage.setItem('folio-language',scans[current].language);
   $('scanner').close();
+  resetSearch();
   navigate(new Set(ids).size===1?ids[0]:'');
   if(skipped.length)notify(ids.length===1?'Identical file already saved. Opened '+skipped[0]+'. Use Rescan to change settings.':
    'Skipped '+skipped.length+' identical file(s). '+(ids.length-skipped.length)+' added.');
@@ -122,6 +123,8 @@ async function submitScans(){
 const itemColumns=[['description','Product or service',1000],['code','SKU / code',120],
  ['quantity','Quantity',80],['unit_price','Unit price',80],['amount','Amount',80]];
 function products(){
+ $('summary').classList.remove('active');
+ clearTimeout(summaryTimer);
  const locked=doc.status==='Approved';
  $('fields').classList.remove('active');$('raw').classList.remove('active');
  $('products').classList.add('active');

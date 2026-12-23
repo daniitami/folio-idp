@@ -76,21 +76,25 @@ window.onpopstate=()=>{
  dirty=false;load(route());
 };
 const route=()=>/^#[0-9a-f-]{36}$/i.test(location.hash)?location.hash.slice(1):'';
-async function load(key){
+async function load(key,sourcePage=1){
  clearTimeout(timer);
+ clearTimeout(summaryTimer);
  if(pageUrl){URL.revokeObjectURL(pageUrl);pageUrl=null}
  const id=++generation;
  if(!key){
   doc=null;
   $('crumb').innerHTML='';
   $('app').innerHTML=`<section class="inbox"><div class="row"><h1>Documents</h1><span id="total" class="badge"></span></div>
-  <div class="filters"><input type="search" aria-label="Search" placeholder="Search filename or document type" id="search">
-  <select id="filter" aria-label="Status"><option value="">All statuses</option><option value="Review">Needs review</option><option>Approved</option><option>Processing</option><option>Failed</option></select></div><div id="list" class="list"></div></section>`;
+  <form class="filters" id="searchForm"><input type="search" maxlength="500" aria-label="Search documents" placeholder="Filter by name or type, or ask a question" id="search" autocomplete="off">
+  <button id="findMeaning" class="primary" type="submit">${icon('sparkle',17)}Semantic search</button>
+  <select id="filter" aria-label="Status"><option value="">All statuses</option><option value="Review">Needs review</option><option>Approved</option><option>Processing</option><option>Failed</option></select></form>
+  <div class="searchInfo"><span id="searchInfo" role="status"></span><button class="plain" id="clearSearch" hidden>Clear search</button></div>
+  <div id="list" class="list"></div></section>`;
   $('filter').add(new Option('Possible duplicates','duplicates'));
-  $('filter').onchange=$('search').oninput=list;
+  bindSearch(id);
   return refreshList(id);
  }
- page=0;zoom=100;focusIndex=-1;
+ page=sourcePage-1;zoom=100;focusIndex=-1;
  async function poll(){
   let data;
   try{data=await api(base+'/'+encodeURIComponent(key))}
@@ -103,6 +107,7 @@ async function load(key){
  await poll();
 }
 async function refreshList(id){
+ clearTimeout(timer);
  const rows=await api(base);
  if(id!==generation)return;
  docs=rows;list();
@@ -110,15 +115,15 @@ async function refreshList(id){
 }
 function list(){
  const status=$('filter').value, term=$('search').value.toLowerCase();
- const rows=docs.filter(d=>(d.name+' '+d.category).toLowerCase().includes(term)&&(!status||status===d.status||status==='Processing'&&busy(d)||status==='duplicates'&&d.possible_duplicate));
+ const rows=searchRows(docs,term).filter(d=>!status||status===d.status||status==='Processing'&&busy(d)||status==='duplicates'&&d.possible_duplicate);
  $('total').textContent=rows.length+' of '+docs.length;
  $('list').innerHTML=rows.length?`<div class="doc"><span>Filename</span><span class="category">Type</span><span>Status</span><span class="date">Uploaded</span></div>`+rows.map(d=>
  `<div class="doc"><button class="plain open" data-key="${d.id}">${icon('file')}<span class="ellipsis">${esc(d.name)}</span>${d.sample?'<span class="badge">Sample</span>':''}</button>
  <span class="ellipsis category">${esc(d.category)||'—'}</span>${badge(d)}<span class="date small">${new Date(d.created).toLocaleDateString()}</span>
- ${busy(d)?'':btn('delete'+d.id,'trash','Delete document')}</div>`).join(''):`<div class="center">${docs.length?'No matching documents':'No documents yet.'}</div>`;
+ ${busy(d)?'':btn('delete'+d.id,'trash','Delete document')}${searchExcerpt(d)}</div>`).join(''):`<div class="center">${docs.length?'No matching documents':'No documents yet.'}</div>`;
  document.querySelectorAll('.open').forEach((b,i)=>{
   if(rows[i].possible_duplicate)b.insertAdjacentHTML('beforeend','<span class="duplicateFlag" title="Possible duplicate">'+icon('warn',15)+'<span>Possible duplicate</span></span>');
-  b.onclick=()=>navigate(b.dataset.key);
+  b.onclick=()=>openResult(rows[i]);
  });
  rows.filter(d=>!busy(d)).forEach(d=>$('delete'+d.id).onclick=async()=>{
   if(!confirm('Permanently delete '+d.name+' and its results?'))return;
@@ -139,6 +144,7 @@ function review(){
  ${pending||failed?'':`<div class="tabs"><button class="plain active" id="fields">${icon('fields',16)}Fields <span class="count" id="count">${doc.fields.length}</span></button>
  <button class="plain" id="products">Products <span id="itemCount" class="count">${doc.items.length}</span></button>
  <button class="plain" id="raw">OCR text</button>
+ <button class="plain" id="summary">Summary</button>
  <button class="plain" id="export" title="Export JSON">${icon('download',17)}<span class="exportText">Export</span></button></div>`}</div>
  <div id="editor"></div>
  ${pending||failed?'':`<footer>${doc.status==='Approved'?'<button id="reopen">Reopen for review</button>':`<button id="save">Save changes</button><button class="primary" id="approve">${icon('check')}Approve</button>`}</footer>`}</aside></div>`;
@@ -157,9 +163,11 @@ function review(){
  $('fields').onclick=()=>edit(false);
  $('raw').onclick=()=>edit(true);
  $('products').onclick=products;
+ $('summary').onclick=summaryTab;
  $('export').onclick=()=>{
   const a=document.createElement('a');
   const content={filename:doc.name,category:doc.category,status:dirty?'Draft':doc.status,fields:doc.fields,items:doc.items,language:doc.language,pages:doc.pages.map(p=>p.content)};
+  if(doc.contract_summary.result)content.contract_summary=doc.contract_summary.result;
   content.ocr_confidence={document:doc.ocr_confidence,fields:doc.fields.map(f=>confidence(f.value,locate)),
    items:doc.items.map(item=>Object.fromEntries(itemColumns.map(([k])=>[k,confidence(item[k],locate)])))};
   a.href=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));
@@ -235,6 +243,8 @@ function reviewChecks(){
  <p>${doc.ocr_confidence==null?'A new scan is needed for word scores. Rescanning replaces edits.':'The document score averages all scored words. Each value shows the average for its first OCR match. Check scores below 80% and repeated values.'} A high score cannot verify the field label or amount.</p></details>`;
 }
 function edit(raw){
+ $('summary').classList.remove('active');
+ clearTimeout(summaryTimer);
  $('products').classList.remove('active');
  const locked=doc.status==='Approved';
  $('fields').classList.toggle('active',!raw);$('raw').classList.toggle('active',raw);
@@ -293,6 +303,7 @@ async function save(approved,confirmed_duplicates){
  try{
   const saved=await api(base+'/'+id,'PUT',{category,fields,items,version,approved,confirmed_duplicates});
   if(doc?.id===id){
+   resetSearch();
    dirty=false;
    notify(saved.invoice?'Invoice approved and saved':approved?'Document approved':'Saved for review');
    await load(id);
