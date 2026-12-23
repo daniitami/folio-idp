@@ -2,6 +2,8 @@
 import json
 import time
 import unittest
+from uuid import uuid4
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from PIL import Image, ImageDraw, ImageFont
 from urllib.request import Request, build_opener, ProxyHandler
@@ -80,7 +82,9 @@ class Workflow(unittest.TestCase):
         out = BytesIO()
         image.rotate(90, expand=True).save(out, "PNG")
         scan = "?language=spa&rotation=90&cleanup=true"
-        path = "/" + call(scan, "POST", out.getvalue())["id"]
+        uploaded = call(scan, "POST", out.getvalue())
+        self.assertFalse(uploaded["duplicate"], "An identical fixture already exists. Leaving it untouched.")
+        path = "/" + uploaded["id"]
         try:
             for _ in range(180):
                 doc = call(path)
@@ -96,6 +100,8 @@ class Workflow(unittest.TestCase):
                 self.assertEqual(page.size, (1600,840))
                 self.assertEqual(page.mode, "L")
             self.assertIn("Café molido", doc["pages"][0]["content"])
+            self.assertIsNotNone(doc["ocr_confidence"])
+            self.assertTrue(all(len(w)==6 for w in doc["pages"][0]["words"]))
             self.assertEqual([i["description"] for i in doc["items"]], ["Lápiz azul","Café molido"])
             self.assertEqual([i["amount"] for i in doc["items"]], ["7,00","15,00"])
         finally:
@@ -109,7 +115,12 @@ class Workflow(unittest.TestCase):
         self.assertEqual(error.exception.code, 400)
 
     def test_invoice(self):
-        path = "/" + call("", "POST", invoice())["id"]
+        data = invoice() + b"\n% " + uuid4().hex.encode()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            uploads = list(pool.map(lambda _: call("", "POST", data), range(2)))
+        self.assertEqual(sorted(r["duplicate"] for r in uploads), [False, True])
+        self.assertEqual(uploads[0]["id"], uploads[1]["id"])
+        path = "/" + uploads[0]["id"]
         try:
             for _ in range(180):
                 doc = call(path)
@@ -118,13 +129,14 @@ class Workflow(unittest.TestCase):
                 time.sleep(2)
             self.assertEqual(doc["status"], "Review")
             self.assertIn("INV-2026-1048", doc["pages"][0]["content"])
+            self.assertTrue(0 <= doc["ocr_confidence"] <= 100)
             self.assertTrue(doc["fields"], doc["warning"])
             self.assertEqual(doc["category"].lower(), "invoice")
             self.assertEqual([i["quantity"] for i in doc["items"]], ["1","32","4"])
             doc["items"][0]["description"] = "Edited item"
             with request(URL + path + "/pages/1") as result:
                 self.assertEqual(result.read(3), b"\xff\xd8\xff")
-            data = dict(category="Invoice", fields=[dict(label="Vendor",value="Corrected"),
+            data = dict(category="Invoice", fields=[dict(label="Vendor",value="Corrected "+uuid4().hex),
                         dict(label="Invoice number", value="INV-TEST"), dict(label="Total due",value="$7,350.00"),
                         dict(label="Tax",value="$350.00")],
                         items=doc["items"], version=doc["version"], approved=False)

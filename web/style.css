@@ -125,3 +125,23 @@ dialog::backdrop{background:#13163166}
 .cells input{padding:0 9px}
 @media(max-width:1320px){.exportText{display:none}.tabs{gap:14px}.tabs .plain{font-size:13px;gap:4px}}
 @media(max-width:400px){.tabs{gap:8px}.tabs #fields svg{display:none}#scanner{padding:16px}#adjustments button{padding:0 7px}}
+
+.field .label{min-width:0}
+.confidence,.duplicateFlag{display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:18px;font-weight:600;white-space:nowrap;padding:1px 7px;border-radius:6px}
+.confidence.good{color:#11664e;background:#e3f8ef}
+.confidence.unknown{color:var(--sub);background:#eff2f7}
+.confidence.check,.duplicateFlag,.duplicateBox{color:#894009;background:#fff2d9}
+.cells .confidence{vertical-align:middle;margin:1px 0}
+.ocrInfo,.duplicateBox{font-size:13px;line-height:1.5;padding:10px 12px;border-radius:9px;margin-bottom:14px}
+.ocrInfo{background:#f4f3ff;color:#433695}
+.ocrInfo strong{float:right;font-variant-numeric:tabular-nums}
+summary{cursor:pointer;font-weight:600}
+details p{margin-top:6px}
+.duplicateBox ul,#approvedMatches{list-style:none;padding:0}
+.duplicateBox li,#approvedMatches li{margin-top:9px;overflow-wrap:anywhere}
+.duplicateBox a,#approvedMatches a{color:var(--primary);font-weight:600}
+#duplicateDialog p{margin:12px 0;line-height:1.5}
+#approvedMatches{max-height:38vh;overflow:auto;padding:12px;background:#fff6e6;border-radius:10px;font-size:14px;line-height:1.6}
+#duplicateDialog .actions{margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
+#approveCopy{color:#923700;border-color:#edc79d}
+@media(max-width:1000px){.duplicateFlag span{display:none}}

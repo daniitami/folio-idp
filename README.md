@@ -17,9 +17,11 @@ Folio reads PDFs and photos on your PC. Tesseract finds the text, Qwen suggests 
 | Step | What you can do |
 | --- | --- |
 | **Prepare** | Rotate a sideways photo, reduce shadows and preview the result. Choose English, Spanish or both for each file. |
-| **Check** | Compare each value with the page. A green mark means the text matched. Check repeated amounts and long tables by eye. |
+| **Check** | Review OCR confidence for fields and products. Compare repeated values and low scores with the original page. |
 | **Correct** | Edit labels, add a missing product or fix an SKU. Save a draft, export JSON or rescan the original. |
 | **Approve** | Set the type to **Invoice** or **Factura**. Folio writes reviewed JSONB and relational invoice records in one transaction. |
+
+Folio skips identical uploads and [flags potential duplicate invoices](docs/review.md#duplicate-checks) before approval. [OCR confidence](docs/review.md#ocr-confidence) helps you find text worth checking. You still decide whether the value belongs in that field.
 
 Reopening an invoice removes it from current reports until you approve it again. Custom fields stay in JSONB. See [how vendors, taxes and line items are stored](docs/review.md#approved-invoices) for a reporting query and examples in both languages.
 

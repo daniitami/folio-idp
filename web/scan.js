@@ -96,21 +96,24 @@ async function submitScans(){
  if(scans[0].key&&!confirm('Run OCR on the original again? This replaces current fields and products, including unsaved changes.'))return;
  submitting=true;
  $('scanner').inert=true;
- const ids=[];
+ const ids=[],skipped=[];
  try{
   for(const s of scans){
    $('nextScan').textContent='Submitting…';
    const url=s.key?base+'/'+s.key+'/retry?version='+s.version+'&':base+'?';
    const data=await api(url+settings(s),'POST',bodyFor(s));
+   if(data.duplicate)skipped.push(data.name);
    ids.push(s.key||data.id);
   }
   localStorage.setItem('folio-language',scans[current].language);
   $('scanner').close();
-  navigate(ids.length===1?ids[0]:'');
+  navigate(new Set(ids).size===1?ids[0]:'');
+  if(skipped.length)notify(ids.length===1?'Identical file already saved. Opened '+skipped[0]+'. Use Rescan to change settings.':
+   'Skipped '+skipped.length+' identical file(s). '+(ids.length-skipped.length)+' added.');
  }catch(e){
   scans=scans.slice(ids.length);current=0;
   await displayScan();
-  $('scanError').textContent=(ids.length?ids.length+' already uploaded. ':'')+e.message;
+  $('scanError').textContent=(ids.length?(ids.length-skipped.length)+' uploaded, '+skipped.length+' duplicates skipped. ':'')+e.message;
  }finally{
   submitting=false;$('scanner').inert=false;
  }
@@ -124,7 +127,7 @@ function products(){
  $('products').classList.add('active');
  const panel=$('editor');
  panel.scrollTop=0;
- panel.innerHTML='<div class="row"><h3>Invoice products</h3>'+(locked?'':'<button class="plain" id="addRow">'+icon('plus',16)+'Add item</button>')+'</div><div id="rows"></div>';
+ panel.innerHTML=reviewChecks()+'<div class="row"><h3>Invoice products</h3>'+(locked?'':'<button class="plain" id="addRow">'+icon('plus',16)+'Add item</button>')+'</div><div id="rows"></div>';
  if(!locked)$('addRow').onclick=()=>{
   if(doc.items.length>=500)return notify('Up to 500 items per document.');
   doc.items.push(Object.fromEntries(itemColumns.map(([k])=>[k,''])));
@@ -135,7 +138,7 @@ function products(){
   $('rows').innerHTML=doc.items.map((item,n)=>`
    <section class="product">
     <div class="row"><b>Item ${n+1}</b>${locked?'':btn('remove'+n,'trash','Remove item '+(n+1))}</div>
-    <div class="cells">${itemColumns.map(([key,label,max])=>`<label>${label}<input data-cell="${key}" maxlength="${max}" value="${esc(item[key])}" ${locked?'readonly':''}></label>`).join('')}</div>
+    <div class="cells">${itemColumns.map(([key,label,max])=>`<label>${label} <span></span><input data-cell="${key}" maxlength="${max}" value="${esc(item[key])}" ${locked?'readonly':''}></label>`).join('')}</div>
    </section>`).join('')||'<p class="center">No products saved. '+(locked?'Reopen to add products or rescan.':'Add a row manually or choose Rescan to detect products.')+'</p>';
   [...$('rows').children].forEach((row,n)=>{
    if(!doc.items[n])return;
@@ -144,8 +147,10 @@ function products(){
     document.querySelectorAll('.mark').forEach(el=>el.remove());
    };
    row.querySelectorAll('input').forEach(input=>{
+    const score=()=>showConfidence(input.previousElementSibling,input.value,locate);
+    score();
     input.onfocus=()=>markValue(input.value,false);
-    input.oninput=()=>{doc.items[n][input.dataset.cell]=input.value;dirty=true;markValue(input.value,false)};
+    input.oninput=()=>{doc.items[n][input.dataset.cell]=input.value;dirty=true;score();markValue(input.value,false)};
    });
   });
  }

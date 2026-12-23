@@ -66,7 +66,7 @@ def aligned_rows(words):
     for _, _, row in rows:
         line = ""
         end = 0
-        for value, x, _, width, height in sorted(row, key=lambda w: w[1]):
+        for value, x, _, width, height, *_ in sorted(row, key=lambda w: w[1]):
             if line:
                 line += " | " if x-end > max(.018, height*1.5) else " "
             line += value
@@ -112,7 +112,9 @@ def recognize(image, language="eng"):
         x, y, w, h = map(int, cols[6:10])
         token = cols[11].strip()
         lines.setdefault(tuple(cols[1:5]), []).append(token)
-        words.append([token, x/image.width, y/image.height, w/image.width, h/image.height])
+        confidence = float(cols[10])
+        words.append([token, x/image.width, y/image.height, w/image.width, h/image.height,
+                      round(confidence, 2) if 0 <= confidence <= 100 else None])
     out = BytesIO()
     image.save(out, "JPEG", quality=90)
     return out.getvalue(), "\n".join(" ".join(line) for line in lines.values()), words

@@ -21,6 +21,7 @@ from psycopg.types.json import Jsonb
 import accounting
 import access
 import backups
+import duplicates
 import protection
 import storage
 import worker
@@ -96,18 +97,24 @@ def process(key):
                    (result.category, Jsonb(result.model_dump()["fields"]),
                     Jsonb(result.model_dump()["items"]), warning, key))
         accounting.snapshot(db, key, "extracted", item["submitted_by"])
+        duplicates.refresh(db, key)
 
 
 def enqueue(name, data, sample=False, language="eng", rotation=0, cleanup=False, actor="system"):
-    key = str(uuid4())
+    digest = duplicates.fingerprint(data)
     with connect() as db:
-        db.execute("""INSERT INTO documents(id,name,original,sample,language,rotation,cleanup,is_pdf,submitted_by)
-                      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+        db.row_factory = dict_row
+        previous = duplicates.existing(db, digest, sample)
+        if previous:
+            return {**previous, "duplicate": True}
+        key = str(uuid4())
+        db.execute("""INSERT INTO documents(id,name,original,sample,language,rotation,cleanup,is_pdf,submitted_by,file_sha256)
+                      VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                    (key, name, protection.seal(data, "original/"+key), sample, language, rotation,
-                    cleanup, data.startswith(b"%PDF-"), actor))
+                    cleanup, data.startswith(b"%PDF-"), actor, digest))
         storage.event(db, actor, "uploaded", key)
     pool.submit(process, key)
-    return {"id": key}
+    return {"id": key, "duplicate": False}
 
 
 async def scheduled_backup():
@@ -137,6 +144,7 @@ async def lifespan(app):
     with connect() as db:
         storage.migrate(db)
         accounting.migrate(db)
+        duplicates.migrate(db)
     await asyncio.to_thread(backups.daily)
     task = asyncio.create_task(scheduled_backup())
     for row in query("SELECT id FROM documents WHERE status IN ('Queued','Reading','Extracting') ORDER BY created"):
@@ -202,7 +210,9 @@ def home():
 
 @app.get("/api/docs")
 def inbox():
-    return query(f"SELECT {SUMMARY} FROM documents ORDER BY created DESC")
+    return query(f"""SELECT {SUMMARY}, EXISTS(SELECT 1 FROM document_matches m
+                     WHERE m.source_id=d.id) AS possible_duplicate
+                     FROM documents d ORDER BY created DESC""")
 
 
 def read_file(file):
@@ -257,9 +267,18 @@ def detail(key: str):
                    FROM invoices i WHERE i.document_id=d.id) AS invoice
                   FROM documents d WHERE id=%s""", (key,))
     row["pages"] = query("SELECT num,protected_ocr FROM document_pages WHERE doc=%s ORDER BY num", (key,))
+    with connect() as db:
+        db.row_factory = dict_row
+        row["duplicates"] = duplicates.matches(db, key)
+    total = count = 0
     for page in row["pages"]:
         raw = protection.unseal(page.pop("protected_ocr"), f"ocr/{key}/{page['num']}")
         page["content"], page["words"] = json.loads(raw)
+        for word in page["words"]:
+            if len(word) > 5 and word[5] is not None:
+                total += word[5]
+                count += 1
+    row["ocr_confidence"] = round(total/count, 1) if count else None
     return row
 
 
@@ -273,14 +292,28 @@ class Revision(Extraction):
     items: list[Product] | None = None
     version: int
     approved: bool
+    confirmed_duplicates: dict[str, int] | None = None
 
 
 @app.put("/api/docs/{key}")
 def update(key: str, revision: Revision):
     with connect() as db:
+        if revision.approved:
+            # Serialise approvals so two concurrent reviews cannot both miss the other.
+            db.execute("SELECT pg_advisory_xact_lock(8765, 1)")
         saved = accounting.save_review(db, key, revision, LOCAL_ACTOR)
         if not saved:
             raise HTTPException(409, "Document changed. Reload to see the latest version.")
+        duplicates.refresh(db, key)
+        if revision.approved:
+            conflicts = duplicates.matches(db, key, approved_only=True)
+            if conflicts:
+                expected = {m["id"]: m["version"] for m in conflicts}
+                if revision.confirmed_duplicates != expected:
+                    # Raising inside the transaction rolls back the projection and audit entry.
+                    raise HTTPException(409, {"message": "Possible duplicate of an approved document.",
+                                              "duplicates": conflicts})
+                storage.event(db, LOCAL_ACTOR, "duplicate_override", key)
         return saved
 
 
@@ -299,6 +332,7 @@ def retry(key: str, version: int, language: Language | None = None,
             raise HTTPException(409, "Reload before retrying.")
         db.execute("DELETE FROM document_pages WHERE doc=%s", (key,))
         accounting.snapshot(db, key, "rescan_requested", LOCAL_ACTOR)
+        duplicates.refresh(db, key)
     pool.submit(process, key)
     return {"queued": True}
 

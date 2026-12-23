@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Folio · Document intelligence</title>
-<link rel="stylesheet" href="/static/style.css"><script defer src="/static/app.js"></script>
+<link rel="stylesheet" href="/static/style.css"><script defer src="/static/confidence.js"></script>
+<script defer src="/static/app.js"></script>
 <script defer src="/static/scan.js"></script>
 </head>
 <body>
@@ -38,6 +39,13 @@
 <select id="language"><option value="eng">English</option><option value="spa">Español</option><option value="spa+eng">Español + English</option></select></div>
 <div id="scanError" class="danger" role="alert"></div>
 <div class="actions"><button id="previousScan">Previous</button><span class="space"></span><button id="nextScan" class="primary">Scan</button></div>
+</dialog>
+<dialog id="duplicateDialog" aria-labelledby="duplicateTitle">
+ <h2 id="duplicateTitle">Already approved?</h2>
+ <p>These approved records match your changes. Approving another copy could count it twice.</p>
+ <ul id="approvedMatches"></ul>
+ <div class="actions"><button id="cancelCopy" autofocus>Keep reviewing</button>
+ <button id="approveCopy">Approve anyway</button></div>
 </dialog>
 <div id="toast" role="status" hidden></div>
 </body></html>

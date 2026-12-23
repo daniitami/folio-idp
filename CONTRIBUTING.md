@@ -17,10 +17,10 @@ Start with the [Windows setup](README.md#quick-start). Use a dedicated Windows p
 For the full suite, start Folio and Ollama, make sure the configured model and both OCR languages are available, then open a second PowerShell window in the repository.
 
 ```powershell
-.\.venv\Scripts\python.exe -s -m unittest -v test_security test_accounting test_workflow
+.\.venv\Scripts\python.exe -s -m unittest -v test_security test_accounting test_duplicates test_workflow
 ```
 
-The workflow tests create and remove synthetic documents. Security events remain. Accounting tests use a temporary schema and roll back after each test. Run `.\smoke.ps1` for a separate OCR and PostgreSQL check.
+The workflow tests create and remove synthetic documents. Security events remain. Accounting and duplicate tests use temporary schemas and roll back after each test. With Node.js available, run `node test_confidence.js` for the browser's OCR matching logic. Run `.\smoke.ps1` for a separate OCR and PostgreSQL check.
 
 ## Share a fix
 

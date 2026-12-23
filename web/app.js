@@ -44,6 +44,9 @@ async function api(url,method='GET',payload){
  const res=await localFetch(url,options);
  if(!res.ok){
   const error=await res.json().catch(()=>({}));
+  if(res.status===409&&error.detail?.duplicates){
+   throw Object.assign(Error(error.detail.message),{duplicates:error.detail.duplicates});
+  }
   throw Error(typeof error.detail==='string'?error.detail:res.status===413?'Maximum file size is 20 MB.':'Request failed. Check the server and your fields.');
  }
  return res.json();
@@ -83,6 +86,7 @@ async function load(key){
   $('app').innerHTML=`<section class="inbox"><div class="row"><h1>Documents</h1><span id="total" class="badge"></span></div>
   <div class="filters"><input type="search" aria-label="Search" placeholder="Search filename or document type" id="search">
   <select id="filter" aria-label="Status"><option value="">All statuses</option><option value="Review">Needs review</option><option>Approved</option><option>Processing</option><option>Failed</option></select></div><div id="list" class="list"></div></section>`;
+  $('filter').add(new Option('Possible duplicates','duplicates'));
   $('filter').onchange=$('search').oninput=list;
   return refreshList(id);
  }
@@ -106,19 +110,23 @@ async function refreshList(id){
 }
 function list(){
  const status=$('filter').value, term=$('search').value.toLowerCase();
- const rows=docs.filter(d=>(d.name+' '+d.category).toLowerCase().includes(term)&&(!status||status===d.status||status==='Processing'&&busy(d)));
+ const rows=docs.filter(d=>(d.name+' '+d.category).toLowerCase().includes(term)&&(!status||status===d.status||status==='Processing'&&busy(d)||status==='duplicates'&&d.possible_duplicate));
  $('total').textContent=rows.length+' of '+docs.length;
  $('list').innerHTML=rows.length?`<div class="doc"><span>Filename</span><span class="category">Type</span><span>Status</span><span class="date">Uploaded</span></div>`+rows.map(d=>
  `<div class="doc"><button class="plain open" data-key="${d.id}">${icon('file')}<span class="ellipsis">${esc(d.name)}</span>${d.sample?'<span class="badge">Sample</span>':''}</button>
  <span class="ellipsis category">${esc(d.category)||'—'}</span>${badge(d)}<span class="date small">${new Date(d.created).toLocaleDateString()}</span>
  ${busy(d)?'':btn('delete'+d.id,'trash','Delete document')}</div>`).join(''):`<div class="center">${docs.length?'No matching documents':'No documents yet.'}</div>`;
- document.querySelectorAll('.open').forEach(b=>b.onclick=()=>navigate(b.dataset.key));
+ document.querySelectorAll('.open').forEach((b,i)=>{
+  if(rows[i].possible_duplicate)b.insertAdjacentHTML('beforeend','<span class="duplicateFlag" title="Possible duplicate">'+icon('warn',15)+'<span>Possible duplicate</span></span>');
+  b.onclick=()=>navigate(b.dataset.key);
+ });
  rows.filter(d=>!busy(d)).forEach(d=>$('delete'+d.id).onclick=async()=>{
   if(!confirm('Permanently delete '+d.name+' and its results?'))return;
   await api(base+'/'+d.id+'?version='+d.version,'DELETE');load('');
  });
 }
 function review(){
+ locate=buildEvidence(doc.pages);
  $('crumb').innerHTML=icon('right',15)+'<span class="ellipsis">'+esc(doc.name)+'</span>'+(doc.sample?'<span class="badge">Sample</span>':'');
  const pending=busy(doc), failed=doc.status==='Failed';
  $('app').innerHTML=`<div class="review">
@@ -152,6 +160,8 @@ function review(){
  $('export').onclick=()=>{
   const a=document.createElement('a');
   const content={filename:doc.name,category:doc.category,status:dirty?'Draft':doc.status,fields:doc.fields,items:doc.items,language:doc.language,pages:doc.pages.map(p=>p.content)};
+  content.ocr_confidence={document:doc.ocr_confidence,fields:doc.fields.map(f=>confidence(f.value,locate)),
+   items:doc.items.map(item=>Object.fromEntries(itemColumns.map(([k])=>[k,confidence(item[k],locate)])))};
   a.href=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));
   a.download=doc.name+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);
  };
@@ -179,26 +189,7 @@ async function showPage(n){
  if(pageUrl)URL.revokeObjectURL(pageUrl);
  img.src=pageUrl=URL.createObjectURL(blob);
 }
-const norm=s=>s.toLowerCase().replace(/\s+/g,'');
-function locate(value){
- const needle=norm(value);
- if(!needle)return;
- for(const [n,p] of doc.pages.entries()){
-  let text='',offsets=[];
-  for(const w of p.words){offsets.push(text.length);text+=norm(w[0])}
-  let at=text.indexOf(needle);
-  while(at>=0){
-   const end=at+needle.length;
-   if(!/[\p{L}\p{N}]/u.test(text[at-1]||'')||offsets.includes(at)){
-    if(!/[\p{L}\p{N}]/u.test(text[end]||'')||offsets.includes(end)){
-     const words=p.words.filter((w,i)=>offsets[i]<end&&offsets[i]+norm(w[0]).length>at);
-     return {n,words};
-    }
-   }
-   at=text.indexOf(needle,at+1);
-  }
- }
-}
+let locate;
 function mark(i,scroll){
  focusIndex=i;
  document.querySelectorAll('.mark').forEach(el=>el.remove());
@@ -232,6 +223,17 @@ function invoiceSummary(){
  ${invoice.warnings.length?`<details><summary>Review ${invoice.warnings.length} data ${invoice.warnings.length===1?'issue':'issues'}</summary>
  ${invoice.warnings.map(w=>'<p>'+esc(w)+'</p>').join('')}<p>Reopen and approve again to update these values.</p></details>`:''}</div>`;
 }
+function duplicateLinks(matches){
+ return matches.map(m=>`<li><a target="_blank" rel="noopener" href="#${encodeURIComponent(m.id)}">${esc(m.name)} ↗</a>
+ <span>${esc(m.status)}</span><div>${esc(m.reason)}</div></li>`).join('');
+}
+function reviewChecks(){
+ const matches=doc.duplicates;
+ return `${matches.length?`<details open class="duplicateBox"><summary>Possible duplicate · ${matches.length}</summary>
+ <p>Compared with saved values. Open a match in a new tab to compare.</p><ul>${duplicateLinks(matches)}</ul></details>`:''}
+ <details class="ocrInfo"><summary>OCR confidence <strong>${doc.ocr_confidence==null?'Unavailable':doc.ocr_confidence+'%'}</strong></summary>
+ <p>${doc.ocr_confidence==null?'A new scan is needed for word scores. Rescanning replaces edits.':'The document score averages all scored words. Each value shows the average for its first OCR match. Check scores below 80% and repeated values.'} A high score cannot verify the field label or amount.</p></details>`;
+}
 function edit(raw){
  $('products').classList.remove('active');
  const locked=doc.status==='Approved';
@@ -242,11 +244,11 @@ function edit(raw){
   editor.innerHTML='<p class="small">Tesseract · '+languages[doc.language]+'</p>'+doc.pages.map(p=>`<h3 style="margin-top:22px">Page ${p.num}</h3><pre>${esc(p.content)||'No text found'}</pre>`).join('');
   return;
  }
- editor.innerHTML=`${invoiceSummary()}${doc.warning?'<div class="notice">'+esc(doc.warning)+'</div>':''}
+ editor.innerHTML=`${reviewChecks()}${invoiceSummary()}${doc.warning?'<div class="notice">'+esc(doc.warning)+'</div>':''}
  <div class="row scanSummary"><span class="small">OCR · ${languages[doc.language]}${doc.cleanup?" · Cleaned":""}</span>${locked?"":`<button id="retry" class="plain">${icon("retry",16)}Rescan</button>`}</div>
  <label>Document type<input id="category" maxlength="80" value="${esc(doc.category)}" ${locked?'readonly':''}></label>
  <div class="fieldhead"><h3>Extracted fields</h3>${locked?'':`<button id="add" class="plain">${icon('plus',16)}Add field</button>`}</div>
- <div id="pairs"></div><p class="small" style="margin:20px 0">Green marks indicate a text match in the OCR. Verify each value before approval.</p>
+ <div id="pairs"></div><p class="small" style="margin:20px 0">Check each value against the source before approval.</p>
  `;
  $('category').oninput=e=>{doc.category=e.target.value;dirty=true};
  if(!locked){
@@ -263,11 +265,12 @@ function renderFields(){
  $('count').textContent=doc.fields.length;
  $('pairs').innerHTML=doc.fields.map((f,i)=>`<div class="field">
  <div class="row"><input class="label" aria-label="Field name ${i+1}" maxlength="80" id="l${i}" value="${esc(f.label)}" placeholder="Field name" ${locked?'readonly':''}>
- ${locked?'':`<div class="remove">${btn('r'+i,'x','Remove field')}</div>`}</div>
+ <span id="score${i}"></span>${locked?'':`<div class="remove">${btn('r'+i,'x','Remove field')}</div>`}</div>
  <div class="value"><input id="v${i}" aria-label="${esc(f.label)||'Field value'}" value="${esc(f.value)}" maxlength="1000" ${locked?'readonly':''}>${btn('m'+i,'target','Find source')}</div></div>`).join('');
  doc.fields.forEach((f,i)=>{
   const b=$('m'+i),v=$('v'+i);
   function match(){
+   showConfidence($('score'+i),f.value,locate);
    const ok=!!locate(f.value);
    b.classList.toggle('miss',!ok);b.innerHTML=icon(ok?'target':'warn');
    b.title=ok?'Show first OCR match':'No exact OCR match';
@@ -280,19 +283,28 @@ function renderFields(){
   if(!locked)$('r'+i).onclick=()=>{doc.fields.splice(i,1);dirty=true;renderFields();document.querySelectorAll('.mark').forEach(el=>el.remove())};
  });
 }
-async function save(approved){
+$('cancelCopy').onclick=()=>$('duplicateDialog').close();
+async function save(approved,confirmed_duplicates){
  if(!doc.category.trim()||doc.fields.some(f=>!f.label.trim()))return notify('Enter a document type and a name for every field.');
  if(approved&&((!doc.fields.length&&!doc.items.length)||doc.fields.some(f=>!f.value.trim())))return notify('Fill in or remove empty fields before approval.');
  if(approved&&doc.items.some(i=>!i.description.trim()&&!i.code.trim()))return notify('Enter a description or code for each product.');
  const {category,fields,items,version,id}=doc;
  $('app').inert=true;
  try{
-  const saved=await api(base+'/'+id,'PUT',{category,fields,items,version,approved});
+  const saved=await api(base+'/'+id,'PUT',{category,fields,items,version,approved,confirmed_duplicates});
   if(doc?.id===id){
    dirty=false;
    notify(saved.invoice?'Invoice approved and saved':approved?'Document approved':'Saved for review');
    await load(id);
   }
+ }catch(error){
+  if(!error.duplicates||doc?.id!==id)throw error;
+  $('approvedMatches').innerHTML=duplicateLinks(error.duplicates);
+  $('approveCopy').onclick=()=>{
+   $('duplicateDialog').close();
+   if(doc?.id===id&&doc.version===version)save(true,Object.fromEntries(error.duplicates.map(m=>[m.id,m.version])));
+  };
+  $('duplicateDialog').showModal();
  }finally{$('app').inert=false}
 }
 async function init(){
