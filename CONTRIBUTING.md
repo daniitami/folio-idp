@@ -10,6 +10,7 @@ Start with the [Windows setup](README.md#quick-start). Use a dedicated Windows p
 | OCR and field extraction | [pipeline.py](pipeline.py), [worker.py](worker.py) |
 | Semantic retrieval and contract summaries | [semantic.py](semantic.py), [contracts.py](contracts.py), [web/intelligence.js](web/intelligence.js) |
 | HTTP API and database startup | [server.py](server.py), [idp.py](idp.py) |
+| Integrations and delivery | [integration_api.py](integration_api.py), [integrations.py](integrations.py), [integrations.sql](integrations.sql), [webhooks.py](webhooks.py), [web/integrations.js](web/integrations.js) |
 | Invoice approval and parsing | [accounting.py](accounting.py), [accounting.sql](accounting.sql), [invoice_values.py](invoice_values.py) |
 | Document protection and recovery | [protection.py](protection.py), [storage.py](storage.py), [backups.py](backups.py) |
 
@@ -18,10 +19,12 @@ Start with the [Windows setup](README.md#quick-start). Use a dedicated Windows p
 For the full suite, start Folio and Ollama, make sure both configured models and both OCR languages are available, then open a second PowerShell window in the repository. The semantic search test indexes the current library locally.
 
 ```powershell
-.\.venv\Scripts\python.exe -s -m unittest -v test_security test_accounting test_duplicates test_intelligence test_workflow
+.\.venv\Scripts\python.exe -s -m unittest -v test_security test_accounting test_duplicates test_intelligence test_integrations test_workflow
 ```
 
 The workflow tests create and remove synthetic documents. Security events remain. Accounting and duplicate tests use temporary schemas and roll back after each test. With Node.js available, run `node test_confidence.js` for the browser's OCR matching logic. Run `.\smoke.ps1` for a separate OCR and PostgreSQL check.
+
+Integration tests mock webhook traffic and roll back their schema. Pause automatic webhooks before running the live workflow suite. It skips synthetic approvals when automatic webhooks are enabled.
 
 ## Share a fix
 

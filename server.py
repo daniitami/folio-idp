@@ -23,6 +23,8 @@ import access
 import backups
 import contracts
 import duplicates
+import integrations
+import integration_api
 import semantic
 import protection
 import storage
@@ -129,6 +131,16 @@ async def scheduled_backup():
             logging.exception("Encrypted backup failed")
 
 
+async def scheduled_deliveries():
+    while True:
+        try:
+            worked = await asyncio.to_thread(integrations.deliver_one)
+        except Exception as error:
+            logging.warning("Delivery worker paused (%s)", type(error).__name__)
+            worked = False
+        await asyncio.sleep(0.1 if worked else 4)
+
+
 @asynccontextmanager
 async def lifespan(app):
     start()
@@ -148,8 +160,11 @@ async def lifespan(app):
         storage.migrate(db)
         accounting.migrate(db)
         duplicates.migrate(db)
+        integrations.migrate(db)
+        integrations.recover(db)
     await asyncio.to_thread(backups.daily)
     task = asyncio.create_task(scheduled_backup())
+    deliveries = asyncio.create_task(scheduled_deliveries())
     for row in query("SELECT id FROM documents WHERE status IN ('Queued','Reading','Extracting') ORDER BY created"):
         query("DELETE FROM document_pages WHERE doc=%s", (row["id"],))
         pool.submit(process, row["id"])
@@ -160,6 +175,9 @@ async def lifespan(app):
         yield
     finally:
         task.cancel()
+        deliveries.cancel()
+        with suppress(asyncio.CancelledError):
+            await deliveries
         with suppress(asyncio.CancelledError):
             await task
         pool.shutdown()
@@ -167,6 +185,7 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.include_router(integration_api.router)
 LOCAL_ACTOR = "local"
 
 
@@ -356,6 +375,7 @@ def update(key: str, revision: Revision):
                     raise HTTPException(409, {"message": "Possible duplicate of an approved document.",
                                               "duplicates": conflicts})
                 storage.event(db, LOCAL_ACTOR, "duplicate_override", key)
+        saved["queued_deliveries"] = integrations.changed(db, key)
         return saved
 
 
@@ -388,6 +408,9 @@ def remove(key: str, version: int):
         if not db.execute("""SELECT id FROM documents WHERE id=%s AND version=%s
                          AND status IN ('Review','Approved','Failed') FOR UPDATE""", (key,version)).fetchone():
             raise HTTPException(409, "Document is busy or changed. Refresh and try again.")
+        if db.execute("SELECT 1 FROM integration_jobs WHERE document_id=%s AND status='Processing'",
+                      (key,)).fetchone():
+            raise HTTPException(409, "Delivery in progress. Wait before deleting this document.")
         accounting.unpublish(db, key)
         storage.event(db, LOCAL_ACTOR, "deleted", key)
         db.execute("DELETE FROM documents WHERE id=%s", (key,))

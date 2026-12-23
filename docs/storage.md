@@ -10,6 +10,8 @@ Use Folio on a trusted computer. The server listens on loopback and checks the h
 
 ## Protected storage and backup recovery
 
+Local workspace access includes integration management. Anyone with access to Folio can configure an external destination. Only [the integration API](integrations.md) requires a bearer key. Outbound webhook URLs, bearer credentials and returned record IDs use current-user DPAPI. Connection names, hostnames, mappings, delivery status and activity messages are readable in PostgreSQL. Restoring a backup can restore enabled webhooks, pending deliveries and older key digests. Keep the machine offline during recovery and review connections and rotate keys before reconnecting.
+
 Folio stores the search index (including excerpts and vectors) and contract summaries under current-user DPAPI in PostgreSQL. Search compares vectors in memory. It requires no PostgreSQL extension. The app sends search phrases, relevant document text and saved fields to the local Ollama service. It does not save queries in the database. Deleting a document removes both derived records from the active database.
 
 Folio encrypts originals, preview images, raw OCR text and word coordinates, CLI OCR results and database passwords using current-user DPAPI. Filenames, reviewed and extracted fields, versioned JSON, invoice data and audit metadata remain readable to the database for queries. Local exports, temporary files, existing database logs and pre-migration disk remnants can contain plaintext. Use full-disk encryption and protect the Windows profile. Do not revert to old code against this migrated database.

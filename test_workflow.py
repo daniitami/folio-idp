@@ -43,6 +43,20 @@ def call(path="", method="GET", body=None):
 
 
 class Workflow(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with connect() as db:
+            if db.execute("SELECT 1 FROM integrations WHERE enabled AND kind='webhook' AND automatic").fetchone():
+                raise unittest.SkipTest("Pause automatic webhooks before testing synthetic approvals.")
+
+    def test_integration_access(self):
+        for path,code in (("api/integrations",403),("api/v1/documents",401)):
+            with self.assertRaises(HTTPError) as err:
+                request(HOME+path)
+            self.assertEqual(err.exception.code,code)
+        with request(HOME+"api/integrations",headers={"X-Folio":"1"}) as res:
+            self.assertIn("connections",json.load(res))
+
     def test_contract_and_search(self):
         image = Image.new("RGB", (1650, 850), "white")
         draw = ImageDraw.Draw(image)

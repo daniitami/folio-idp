@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const paths = {
+ plug:'M9 3v5m6-5v5M5 8h14m-12 0v4a5 5 0 0 0 10 0V8m-5 9v4',
  folder:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z M3 10h18',
  upload:'M12 16V3m-5 5 5-5 5 5M3 15v4q0 2 2 2h14q2 0 2-2v-4',
  x:'M6 6l12 12M18 6 6 18',right:'m9 6 6 6-6 6',left:'m15 6-6 6 6 6',
@@ -55,6 +56,7 @@ window.addEventListener('unhandledrejection',e=>notify(e.reason.message));
 window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
 function leave(){return !dirty||confirm('Discard unsaved changes?')}
 $('back').onclick=$('home').onclick=()=>{if(leave())navigate('')};
+$('integrations').onclick=()=>{if(leave())navigate('integrations')};
 $('upload').onclick=()=>{
  if(!leave())return;
  $('info').textContent='Choose the OCR language after selecting files.';
@@ -75,12 +77,20 @@ window.onpopstate=()=>{
  if(!leave()){history.pushState({},'','#'+doc.id);return}
  dirty=false;load(route());
 };
-const route=()=>/^#[0-9a-f-]{36}$/i.test(location.hash)?location.hash.slice(1):'';
+const route=()=>/^#([0-9a-f-]{36}|integrations)$/i.test(location.hash)?location.hash.slice(1).toLowerCase():'';
 async function load(key,sourcePage=1){
  clearTimeout(timer);
  clearTimeout(summaryTimer);
  if(pageUrl){URL.revokeObjectURL(pageUrl);pageUrl=null}
  const id=++generation;
+ $('connectionDialog').close();
+ $('upload').hidden=key==='integrations';
+ $('integrations').setAttribute('aria-current',key==='integrations'?'page':'false');
+ if(key==='integrations'){
+  doc=null;
+  $('crumb').replaceChildren();
+  return showIntegrations(id);
+ }
  if(!key){
   doc=null;
   $('crumb').innerHTML='';
@@ -305,7 +315,8 @@ async function save(approved,confirmed_duplicates){
   if(doc?.id===id){
    resetSearch();
    dirty=false;
-   notify(saved.invoice?'Invoice approved and saved':approved?'Document approved':'Saved for review');
+   const result=saved.invoice?'Invoice approved and saved':approved?'Document approved':'Saved for review';
+   notify(result+(saved.queued_deliveries?' · Deliveries queued: '+saved.queued_deliveries:''));
    await load(id);
   }
  }catch(error){

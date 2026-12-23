@@ -10,6 +10,7 @@ from psycopg.types.json import Jsonb
 
 import accounting
 import duplicates
+import integrations
 from idp import connect
 from protection import seal
 import server
@@ -35,6 +36,7 @@ class IsolatedLibrary(unittest.TestCase):
         self.add('a')
         accounting.migrate(db)
         duplicates.migrate(db)
+        integrations.migrate(db)
         self.enterContext(patch('server.connect', self.connection))
 
     @contextmanager

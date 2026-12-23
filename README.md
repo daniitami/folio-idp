@@ -33,6 +33,12 @@ Open a contract and choose **Summary → Summarize contract** to review parties,
 
 Reopening an invoice removes it from current reports until you approve it again. Custom fields stay in JSONB. See [how vendors, taxes and line items are stored](docs/review.md#approved-invoices) for a reporting query and examples in both languages.
 
+## Connect approved documents
+
+Open **Integrations → Set up simulator** to try a delivery entirely on your PC. Map reviewed values to JSON fields, preview a record, then send it manually or queue future approvals. Track retries and corrections in the delivery queue.
+
+To connect another app, choose an **HTTPS webhook** or the **read-only local API**. All connections start paused. An enabled webhook can send the approved fields you select outside your PC. [See setup, example payloads and recovery](docs/integrations.md).
+
 ## Quick start
 
 Folio is a Windows prototype for a trusted PC. It runs a local web app and a separate PostgreSQL cluster. You can use OCR and enter fields manually without Ollama.

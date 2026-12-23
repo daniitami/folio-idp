@@ -1,0 +1,47 @@
+#integrations[aria-current=page]{color:var(--primary);background:var(--tint)}
+.syncPage,.syncPage .row,.syncPage .actions,#connectionDialog .actions{flex-wrap:wrap}
+.syncPage p,#connectionDialog p{color:var(--sub);line-height:1.55;margin:7px 0 14px;overflow-wrap:anywhere}
+#syncError,#connectionError:not(:empty){color:#ae3028;margin:10px 0}
+#connections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:16px;margin:26px 0 32px}
+.connection,.syncIntro,#queue,.syncPage details{padding:21px;background:white;border:1px solid var(--line);border-radius:14px;min-width:0}
+.syncIntro{grid-column:1/-1;padding:32px;display:flex;gap:20px}
+.syncIcon{display:grid;place-items:center;background:var(--tint);color:var(--primary);width:48px;height:48px;flex:none;border-radius:14px}
+.syncIntro p{max-width:600px}
+.syncIntro button{color:var(--primary);margin-top:17px}
+.connection h3,.syncRow{overflow-wrap:anywhere}
+.syncName{flex:1;min-width:100px}
+.syncName p,.syncRow p{margin:3px 0 0;font-size:13px}
+.connection>p{margin:18px 0}
+.connection code{display:block;margin-top:15px;color:var(--sub);overflow-wrap:anywhere}
+.syncPage .actions button,.syncRow button{height:34px;padding:0 10px;font-size:13px}
+.syncPage .actions{gap:7px}
+#queue,.syncPage details{margin-top:12px;padding:16px 21px}
+#queue>p{margin:4px 0}
+.syncRow{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:14px;border-top:1px solid var(--line);padding:14px 0}
+.syncRow .badge{width:fit-content}
+.syncRow a{color:var(--primary);text-decoration:none}
+.syncRow a:hover{text-decoration:underline}
+#queue .actions:first-child,.syncPage details[open] summary{margin-bottom:14px}
+.syncPage summary{font-size:15px;font-weight:600;cursor:pointer}
+#connectionDialog{width:min(620px,95%);max-height:90dvh}
+#connectionDialog>.row{margin-bottom:16px}
+#connectionDialog input,#connectionDialog select{width:100%;min-width:0;margin:0;font-weight:400}
+#connectionDialog label input,#connectionDialog label select{margin-top:6px}
+#connectionDialog input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--primary)}
+#connectionDialog label{margin-bottom:12px}
+#connectionDialog p{font-size:13px}
+#connectionDialog pre{background:#f6f7fb;padding:16px;border-radius:10px;overflow:auto;max-height:42vh;white-space:pre-wrap;overflow-wrap:anywhere}
+.syncPair,.mapRow{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.mapRow{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 32px;gap:8px;margin:8px 0;align-items:center;color:var(--sub)}
+#connectionDialog .mapRow div input{margin-top:4px}
+#connectionDialog .actions{margin-top:20px}
+#connectionDialog .mapRow input,#connectionDialog .mapRow select{padding:0 8px;color:var(--ink)}
+@media(max-width:900px){header #integrations{font-size:0;gap:0}}
+@media(max-width:560px){
+ .syncPage h1{font-size:24px}
+ .syncPage .primary{padding:0 10px}
+ .syncRow,.syncPair{grid-template-columns:1fr;gap:6px}
+ .syncIntro,.connection,#connectionDialog{padding:16px}
+ .syncIntro .syncIcon{display:none}
+ .mapRow{gap:3px;font-size:13px}
+}

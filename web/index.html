@@ -7,6 +7,8 @@
 <script defer src="/static/app.js"></script>
 <script defer src="/static/scan.js"></script>
 <script defer src="/static/intelligence.js"></script>
+<link rel="stylesheet" href="/static/integrations.css">
+<script defer src="/static/integrations.js"></script>
 </head>
 <body>
 <header>
@@ -16,9 +18,11 @@
 <div class="crumb" id="crumb"></div>
 <span class="space"></span>
 <span class="local" title="Processing on this computer"><i></i>Local workspace</span>
+<button class="plain" id="integrations" data-icon="plug" title="Integrations" aria-label="Integrations">Integrations</button>
 <button id="upload" class="primary" data-icon="upload">Upload<span class="wide"> documents</span></button>
 </header>
 <main id="app"></main>
+<dialog id="connectionDialog" aria-labelledby="connectionTitle"></dialog>
 <dialog id="uploader">
 <div class="row"><h2>Upload documents</h2><button class="plain icon" id="close" title="Close" data-icon="x"></button></div>
 <button id="drop"><span class="badgeIcon" data-icon="upload"></span><b>Drop files here or browse</b>PDF, PNG or JPEG · 20 MB per file<br>Up to 15 pages per PDF or 25 MP per image</button>
