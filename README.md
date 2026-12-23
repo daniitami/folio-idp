@@ -3,7 +3,7 @@
   <h1>Folio</h1>
   <p><strong>Local document intelligence for English and Spanish paperwork</strong></p>
   <p>Windows · Tesseract OCR · Qwen via Ollama · PostgreSQL · <a href="LICENSE">MIT license</a></p>
-  <p><a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="docs/review.md">Review &amp; SQL</a> &nbsp;·&nbsp; <a href="docs/integrations.md">Integrations &amp; API</a> &nbsp;·&nbsp; <a href="docs/storage.md">Backups</a> &nbsp;·&nbsp; <a href="CONTRIBUTING.md">Contribute</a></p>
+  <p><a href="#quick-start">Quick start</a> &nbsp;·&nbsp; <a href="docs/review.md">Review &amp; SQL</a> &nbsp;·&nbsp; <a href="#semantic-search">Search</a> &nbsp;·&nbsp; <a href="#contract-summaries">Contracts</a> &nbsp;·&nbsp; <a href="docs/integrations.md">Integrations &amp; API</a> &nbsp;·&nbsp; <a href="docs/storage.md">Backups</a> &nbsp;·&nbsp; <a href="CONTRIBUTING.md">Contribute</a></p>
 </div>
 
 Folio turns scans into records you can check against the original page. Find a Spanish invoice with an English search, jump from a contract summary to the clause it quotes, or send approved line items to another app. OCR, AI inference and storage run on your Windows PC. You choose whether to enable outbound delivery.
@@ -26,11 +26,21 @@ Folio turns scans into records you can check against the original page. Find a S
 
 For reporting, query vendors, invoices, taxes and line items directly. Reopening an invoice removes it from current reports until you approve it again. The version history keeps earlier reviews. [Explore the schema and a sample SQL query →](docs/review.md#approved-invoices)
 
-## Search across languages and check contract terms
+## Semantic search
 
-**Find a document by meaning.** In **Documents**, enter a phrase in English or Spanish and press **Enter**. Folio can find related passages in either language. Open a result to see its source page. [How semantic search works](docs/review.md#semantic-search)
+In **Documents**, enter a phrase in English or Spanish and press **Enter**. Folio ranks related passages in both languages, even when the words differ from your search. [How semantic search works](docs/review.md#semantic-search)
 
-**Check a cancellation deadline.** Open a contract and choose **Summary → Summarize contract**. Review parties, dates, payments, obligations, renewal and termination. Expand **Source** and choose **Show page** to verify a notice period against the scanned clause. [How Folio checks quotations](docs/review.md#contract-summaries)
+![Semantic search results with matching passages and source page numbers beneath each filename](docs/semantic-search.png)
+
+*Read the matching passage in the results list, then select the filename to open its source page.*
+
+## Contract summaries
+
+Open a contract and choose **Summary → Summarize contract**. Folio groups findings by topic and links each one to a quotation from the scanned document. [How Folio checks quotations](docs/review.md#contract-summaries)
+
+![Contract summary beside the original document, with an expanded source quotation and the matching text highlighted](docs/contract-summary.png)
+
+*Expand **Source** and choose **Show page** to check the summary against the original wording.*
 
 ## Connect approved records to other apps
 
