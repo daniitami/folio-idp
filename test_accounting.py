@@ -2,13 +2,12 @@
 from datetime import date
 from decimal import Decimal
 import unittest
-from uuid import uuid4
 
 from psycopg import errors, sql
 from psycopg.types.json import Jsonb
 
 import accounting
-from idp import connect
+from db_fixture import DatabaseCase
 from invoice_values import number, parse_date, quantity
 from server import Revision
 
@@ -39,15 +38,9 @@ class Values(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
 
 
-class Accounting(unittest.TestCase):
+class Accounting(DatabaseCase):
     def setUp(self):
-        db = self.db = connect()
-        self.addCleanup(db.close)
-        self.addCleanup(db.rollback)
-        schema = sql.Identifier("folio_test_" + uuid4().hex)
-        db.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
-        db.execute(sql.SQL("SET LOCAL search_path TO {}").format(schema))
-        db.execute("CREATE TABLE documents (LIKE public.documents INCLUDING DEFAULTS INCLUDING INDEXES)")
+        super().setUp()
         self.fields = [
             {"label": "Proveedor", "value": "Casa Central"},
             {"label": "Número de factura", "value": "F-002"},
@@ -59,7 +52,7 @@ class Accounting(unittest.TestCase):
         ]
         self.item = dict(code="A5", description="Lápiz", quantity="2", unit_price="250,00", amount="500,00")
         self.add("a")
-        accounting.migrate(db)
+        accounting.snapshot(self.db, "a", "imported")
 
     def add(self, key, status="Review", sample=False):
         self.db.execute("""INSERT INTO documents

@@ -1,6 +1,4 @@
-'use strict';
-
-function showIntegrations(generationId){
+export function showIntegrations(generationId){
  const root='/api/integrations',dialog=$('connectionDialog');
  const kinds={simulator:'Local simulator',webhook:'HTTPS webhook',api:'Read-only API'};
  const scopes={invoice:'Invoices',receipt:'Receipts',contract:'Contracts',all:'All document types'};

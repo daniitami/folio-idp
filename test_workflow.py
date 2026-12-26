@@ -1,5 +1,7 @@
 """Integration test with a running local server and Ollama. Uses synthetic data only."""
+import gzip
 import json
+import re
 import time
 import unittest
 from uuid import uuid4
@@ -40,6 +42,26 @@ def call(path="", method="GET", body=None):
         body = json.dumps(body).encode()
     with request(URL+path, method, body, headers=headers) as res:
         return json.load(res)
+
+
+class StaticAssets(unittest.TestCase):
+    def test_inbox_payload(self):
+        with request(HOME) as page:
+            html = page.read()
+        assets = re.findall(r'(?:href|src)="(/static/[^"]+)"',html.decode())
+        self.assertIn("/static/app.js",assets)
+        size = len(html)
+        for asset in assets:
+            with self.subTest(asset=asset):
+                url = HOME + asset.lstrip("/")
+                with request(url,headers={"Accept-Encoding":"gzip"}) as response:
+                    self.assertEqual(response.headers["Content-Encoding"],"gzip")
+                    compressed = response.read()
+                with request(url,headers={"Accept-Encoding":"identity"}) as plain:
+                    self.assertEqual(gzip.decompress(compressed),plain.read())
+                size += len(compressed)
+        # Half the original 68 KB shell, excluding variable document data.
+        self.assertLessEqual(size,34_000)
 
 
 class Workflow(unittest.TestCase):

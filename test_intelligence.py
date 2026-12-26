@@ -32,21 +32,26 @@ class Intelligence(IsolatedLibrary):
             self.assertEqual(hit["page"],1)
             self.assertFalse(hit["exact"])
             self.assertEqual(hit["excerpt"], self.source)
-            self.assertEqual(model.call_count,2)
             stored = self.db.execute("SELECT protected_data FROM search_vectors").fetchone()
             self.assertNotIn(self.source.encode(), bytes(stored["protected_data"]))
+            model.reset_mock()
             self.assertTrue(semantic.search("F-002")[0]["exact"])
-            self.assertEqual(model.call_count,3)
+            self.assertEqual(model.call_count,1)  # Only the query needs embedding on a cache hit.
+            self.fields[1]["value"] = "REVISED-314"
             self.save("a",1,approved=False)
             self.assertIsNone(self.db.execute("SELECT doc FROM search_vectors").fetchone())
-            self.assertEqual(semantic.search("termination")[0]["version"],2)
-            self.assertEqual(model.call_count,5)
+            updated, = semantic.search("REVISED-314")
+            self.assertEqual(updated["version"],2)
+            self.assertTrue(updated["exact"])
+            self.assertNotIn("F-002",updated["excerpt"])
 
     def test_search_failure_and_retry(self):
         with patch("semantic.ollama", side_effect=OSError), self.assertRaises(HTTPException) as err:
             server.search(semantic.Search(query="termination"))
         self.assertEqual(err.exception.status_code,503)
-        self.assertFalse(semantic.lock.locked())
+        with patch("semantic.ollama", side_effect=self.vectors):
+            hit, = server.search(semantic.Search(query="termination"))
+            self.assertEqual(hit["excerpt"], self.source)
         with patch("semantic.ollama", return_value={"embeddings":[[0,0]]}), self.assertRaises(ValueError):
             semantic.search("no result")
 
@@ -77,7 +82,12 @@ class Intelligence(IsolatedLibrary):
         with patch("contracts.structured",side_effect=OSError):
             contracts.generate("a",job)
         self.assertEqual(server.summary_status("a")["status"],"Failed")
-        self.assertIsNotNone(contracts.reserve(self.db,"a",1))
+        retry = contracts.reserve(self.db,"a",1)
+        term = contracts.Term(topic="Termination", page=1, quote=self.source,
+                              summary="Written notice is required.")
+        with patch("contracts.structured",return_value=contracts.Digest(terms=[term])):
+            contracts.generate("a",retry)
+        self.assertEqual(server.summary_status("a")["result"]["terms"],[term.model_dump()])
         self.db.execute("DELETE FROM documents WHERE id='a'")
         self.assertIsNone(self.db.execute("SELECT doc FROM contract_summaries").fetchone())
 

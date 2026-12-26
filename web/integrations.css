@@ -1,5 +1,5 @@
 #integrations[aria-current=page]{color:var(--primary);background:var(--tint)}
-.syncPage,.syncPage .row,.syncPage .actions,#connectionDialog .actions{flex-wrap:wrap}
+.syncPage .row,.syncPage .actions,#connectionDialog .actions{flex-wrap:wrap}
 .syncPage p,#connectionDialog p{color:var(--sub);line-height:1.55;margin:7px 0 14px;overflow-wrap:anywhere}
 #syncError,#connectionError:not(:empty){color:#ae3028;margin:10px 0}
 #connections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,345px),1fr));gap:16px;margin:26px 0 32px}
@@ -22,17 +22,17 @@
 .syncRow a{color:var(--primary);text-decoration:none}
 .syncRow a:hover{text-decoration:underline}
 #queue .actions:first-child,.syncPage details[open] summary{margin-bottom:14px}
-.syncPage summary{font-size:15px;font-weight:600;cursor:pointer}
+.syncPage summary{font-size:15px}
 #connectionDialog{width:min(620px,95%);max-height:90dvh}
 #connectionDialog>.row{margin-bottom:16px}
-#connectionDialog input,#connectionDialog select{width:100%;min-width:0;margin:0;font-weight:400}
+#connectionDialog input,#connectionDialog select{min-width:0;margin:0}
 #connectionDialog label input,#connectionDialog label select{margin-top:6px}
 #connectionDialog input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--primary)}
 #connectionDialog label{margin-bottom:12px}
 #connectionDialog p{font-size:13px}
-#connectionDialog pre{background:#f6f7fb;padding:16px;border-radius:10px;overflow:auto;max-height:42vh;white-space:pre-wrap;overflow-wrap:anywhere}
-.syncPair,.mapRow{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
-.mapRow{grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 32px;gap:8px;margin:8px 0;align-items:center;color:var(--sub)}
+#connectionDialog pre{background:#f6f7fb;padding:16px;border-radius:10px;overflow:auto;max-height:42vh}
+.syncPair{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start}
+.mapRow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr) 32px;gap:8px;margin:8px 0;align-items:center;color:var(--sub)}
 #connectionDialog .mapRow div input{margin-top:4px}
 #connectionDialog .actions{margin-top:20px}
 #connectionDialog .mapRow input,#connectionDialog .mapRow select{padding:0 8px;color:var(--ink)}

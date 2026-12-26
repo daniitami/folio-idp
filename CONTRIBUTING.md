@@ -6,7 +6,7 @@ Start with the [Windows setup](README.md#quick-start). Use a dedicated Windows p
 
 | Area | Files |
 | --- | --- |
-| Review screen and image controls | [web/app.js](web/app.js), [web/scan.js](web/scan.js) |
+| Navigation, review and image controls | [web/app.js](web/app.js), [web/review.js](web/review.js), [web/scan.js](web/scan.js) |
 | OCR and field extraction | [pipeline.py](pipeline.py), [worker.py](worker.py) |
 | Semantic retrieval and contract summaries | [semantic.py](semantic.py), [contracts.py](contracts.py), [web/intelligence.js](web/intelligence.js) |
 | HTTP API and database startup | [server.py](server.py), [idp.py](idp.py) |
@@ -16,13 +16,19 @@ Start with the [Windows setup](README.md#quick-start). Use a dedicated Windows p
 
 ## Test a change
 
-For the full suite, start Folio and Ollama, make sure both configured models and both OCR languages are available, then open a second PowerShell window in the repository. The semantic search test indexes the current library locally.
+Folio serves HTML, CSS and JavaScript directly without a build step. For a quick check with Folio's initialized PostgreSQL cluster running, run the offline tests. They require neither Ollama nor the web server.
+
+```powershell
+.\.venv\Scripts\python.exe -s -m unittest -q test_security test_accounting test_duplicates test_intelligence test_integrations
+```
+
+For the full suite, start Folio and Ollama, make sure both configured models and both OCR languages are available, then open a second PowerShell window in the repository. The semantic search test indexes the current library locally. The inbox payload test checks the HTML and linked static assets against a 34 KB compressed transfer budget.
 
 ```powershell
 .\.venv\Scripts\python.exe -s -m unittest -v test_security test_accounting test_duplicates test_intelligence test_integrations test_workflow
 ```
 
-The workflow tests create and remove synthetic documents. Security events remain. Accounting and duplicate tests use temporary schemas and roll back after each test. With Node.js available, run `node test_confidence.js` for the browser's OCR matching logic. Run `.\smoke.ps1` for a separate OCR and PostgreSQL check.
+The workflow tests create and remove synthetic documents. Security events remain. Database unit tests share a temporary schema per class and roll back to a savepoint after each test. With Node.js available, run `node test_confidence.js` for the browser's OCR matching logic. Run `.\smoke.ps1` for a separate OCR and PostgreSQL check.
 
 Integration tests mock webhook traffic and roll back their schema. Pause automatic webhooks before running the live workflow suite. It skips synthetic approvals when automatic webhooks are enabled.
 

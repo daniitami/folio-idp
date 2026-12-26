@@ -1,42 +1,37 @@
 """Exercise the real SQL and approval path in an isolated, rolled-back schema."""
 from contextlib import contextmanager
-import unittest
 from unittest.mock import patch
-from uuid import uuid4
 
 from fastapi import HTTPException
-from psycopg import sql
 from psycopg.types.json import Jsonb
 
 import accounting
 import duplicates
 import integrations
-from idp import connect
+from db_fixture import DatabaseCase
 from protection import seal
 import server
 import storage
 
 
-class IsolatedLibrary(unittest.TestCase):
-    def setUp(self):
-        db = self.db = connect()
-        self.addCleanup(db.close)
-        self.addCleanup(db.rollback)
-        schema = sql.Identifier('checks_' + uuid4().hex)
-        db.execute(sql.SQL('CREATE SCHEMA {}').format(schema))
-        db.execute(sql.SQL('SET LOCAL search_path TO {}').format(schema))
-        for name in ('documents', 'document_pages'):
-            db.execute(sql.SQL('CREATE TABLE {0} (LIKE public.{0} INCLUDING DEFAULTS INCLUDING INDEXES)')
-                       .format(sql.Identifier(name)))
+class IsolatedLibrary(DatabaseCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        db = cls.db
+        db.execute("CREATE TABLE document_pages (LIKE public.document_pages INCLUDING DEFAULTS INCLUDING INDEXES)")
         storage.migrate(db)
+        duplicates.migrate(db)
+        integrations.migrate(db)
+
+    def setUp(self):
+        super().setUp()
         self.fields = [dict(label='Proveedor', value='Taller Sur'),
                        dict(label='Número de factura', value='F-002'),
                        dict(label='Total a pagar', value='1.180,00'),
                        dict(label='Moneda', value='EUR')]
         self.add('a')
-        accounting.migrate(db)
-        duplicates.migrate(db)
-        integrations.migrate(db)
+        accounting.snapshot(self.db, 'a', 'imported')
         self.enterContext(patch('server.connect', self.connection))
 
     @contextmanager
@@ -44,11 +39,15 @@ class IsolatedLibrary(unittest.TestCase):
         with self.db.transaction():
             yield self.db
 
-    def add(self, key, data=None, sample=False):
+    def add(self, key, data=None, sample=False, legacy=False):
+        original = key.encode() if data is None else data
         self.db.execute("""INSERT INTO documents
-            (id,name,original,status,category,fields,language,sample,is_pdf)
-            VALUES (%s,'fixture',%s,'Review','Factura',%s,'spa',%s,false)""",
-            (key,seal(data or key.encode(),'original/'+key),Jsonb(self.fields),sample))
+            (id,name,original,status,category,fields,language,sample,is_pdf,file_sha256)
+            VALUES (%s,'fixture',%s,'Review','Factura',%s,'spa',%s,false,%s)""",
+            (key,seal(original,'original/'+key),Jsonb(self.fields),sample,
+             None if legacy else duplicates.fingerprint(original)))
+        if not legacy:
+            duplicates.refresh(self.db, key)
 
     def save(self, key, version, approved=True, **extra):
         return server.update(key, server.Revision(category='Invoice',fields=self.fields,
@@ -57,7 +56,7 @@ class IsolatedLibrary(unittest.TestCase):
 
 class Duplicates(IsolatedLibrary):
     def test_migration_and_reupload(self):
-        self.add('legacy', b'a')
+        self.add('legacy', b'a', legacy=True)
         duplicates.migrate(self.db)
         duplicates.migrate(self.db)
         self.assertEqual(duplicates.matches(self.db, 'a')[0]['reason'], 'Identical file')
@@ -73,7 +72,6 @@ class Duplicates(IsolatedLibrary):
     def test_approval_guard(self):
         self.add('b')
         self.add('demo',sample=True)
-        duplicates.migrate(self.db)
         self.assertEqual([r['id'] for r in duplicates.matches(self.db,'a')],['b'])
         self.save('a',1)
         self.fields = [dict(label='Vendor',value='TALLER  SUR'),
@@ -95,7 +93,6 @@ class Duplicates(IsolatedLibrary):
 
     def test_unrelated_invoices_and_fallback(self):
         self.add('b')
-        duplicates.migrate(self.db)
         self.fields.pop(1)
         self.save('b',1,False)
         self.assertIn('missing invoice number',duplicates.matches(self.db,'a')[0]['reason'])

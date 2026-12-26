@@ -83,20 +83,25 @@ class IntegrationTests(IsolatedLibrary):
         self.assertEqual(self.jobs()[0]["document_id"],"a")
 
     def test_recovery_and_exhaustion(self):
-        key = self.create()
+        url = "https://receiver.example/events"
+        key = self.create(kind="webhook",endpoint=url)
         self.save("a",1)
         job,_,payload = sync.claim(self.db)
         sync.recover(self.db)
-        with patch("webhooks.deliver") as network, patch("integrations.transport",return_value=(503,None)) as send:
-            for i in range(4):
+        with patch("webhooks.deliver",return_value=(503,None)) as send:
+            for attempt in range(2,6):
                 self.assertTrue(sync.deliver_one())
-                self.assertEqual(send.call_args.args[1],payload)
-                self.assertEqual(self.jobs()[0]["status"],"Failed" if i==3 else "Retry scheduled")
+                send.assert_called_with(url,None,payload,job["id"])
+                row = self.jobs()[0]
+                self.assertEqual(row["attempts"],attempt)
+                self.assertEqual(row["status"],"Failed" if attempt==5 else "Retry scheduled")
                 self.assertFalse(sync.deliver_one())
                 self.db.execute("UPDATE integration_jobs SET next_attempt=now()")
-            network.assert_not_called()
-        api.retry(key,job["id"],self.doc)
-        self.assertTrue(sync.deliver_one())
+            api.retry(key,job["id"],self.doc)
+            send.return_value = (201,"remote-1")
+            self.assertTrue(sync.deliver_one())
+            send.assert_called_with(url,None,payload,job["id"])
+            self.assertEqual(send.call_count,5)
         self.assertEqual(self.jobs()[0]["status"],"Successful")
 
     def test_bad_link_does_not_block_queue(self):
@@ -202,10 +207,13 @@ class TransportTests(unittest.TestCase):
             response = client.getresponse.return_value
             response.status = 201
             response.getheader.return_value = "R-203"
-            result = webhooks.deliver("https://crm.example/post?a=1","secret",{},"event")
+            payload = {"version":2,"data":{"vendor":"Oficina Sur"}}
+            result = webhooks.deliver("https://crm.example/post?a=1","secret",payload,"event")
             self.assertEqual(result,(201,"R-203"))
             method,path,body,headers = client.request.call_args.args
-            self.assertEqual((method,path,body),("POST","/post?a=1",b"{}"))
+            self.assertEqual((method,path),("POST","/post?a=1"))
+            self.assertEqual(json.loads(body),payload)
+            self.assertEqual(headers["Content-Type"],"application/json")
             self.assertEqual(headers["Idempotency-Key"],"event")
             self.assertEqual(headers["Authorization"],"Bearer secret")
             client.close.assert_called_once()

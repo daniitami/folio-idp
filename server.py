@@ -3,10 +3,9 @@ import asyncio
 import json
 import logging
 import sys
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from typing import Literal
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,6 +14,7 @@ from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, Response, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
@@ -417,7 +417,8 @@ def remove(key: str, version: int):
     return {"deleted": True}
 
 
-app.mount("/static", StaticFiles(directory=WEB))
+# Compress only public assets. Document data and credentials stay outside this mount.
+app.mount("/static", GZipMiddleware(StaticFiles(directory=WEB), compresslevel=5))
 
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=8765, proxy_headers=False,

@@ -1,5 +1,4 @@
-'use strict';
-const languages={eng:'English',spa:'Español','spa+eng':'Español + English'};
+export const languages={eng:'English',spa:'Español','spa+eng':'Español + English'};
 let scans=[], current=0, previewUrl, previewId=0, submitting=false;
 function clearPreview(){
  ++previewId;
@@ -25,7 +24,7 @@ $('nextScan').onclick=()=>{
  if(current<scans.length-1){current++;displayScan()}
  else submitScans();
 };
-async function upload(files){
+export function upload(files){
  $('files').value='';
  $('drop').classList.remove('over');
  if(!files.length)return;
@@ -40,7 +39,7 @@ async function upload(files){
  $('uploader').close();
  beginScan();
 }
-function retry(){
+export function retry(){
  scans=[{key:doc.id,version:doc.version,name:doc.name,pdf:doc.pdf,language:doc.language,
          rotation:doc.rotation,cleanup:doc.cleanup}];
  beginScan();
@@ -118,44 +117,4 @@ async function submitScans(){
  }finally{
   submitting=false;$('scanner').inert=false;
  }
-}
-
-const itemColumns=[['description','Product or service',1000],['code','SKU / code',120],
- ['quantity','Quantity',80],['unit_price','Unit price',80],['amount','Amount',80]];
-function products(){
- $('summary').classList.remove('active');
- clearTimeout(summaryTimer);
- const locked=doc.status==='Approved';
- $('fields').classList.remove('active');$('raw').classList.remove('active');
- $('products').classList.add('active');
- const panel=$('editor');
- panel.scrollTop=0;
- panel.innerHTML=reviewChecks()+'<div class="row"><h3>Invoice products</h3>'+(locked?'':'<button class="plain" id="addRow">'+icon('plus',16)+'Add item</button>')+'</div><div id="rows"></div>';
- if(!locked)$('addRow').onclick=()=>{
-  if(doc.items.length>=500)return notify('Up to 500 items per document.');
-  doc.items.push(Object.fromEntries(itemColumns.map(([k])=>[k,''])));
-  dirty=true;drawRows();$('rows').lastElementChild.querySelector('input').focus();
- };
- function drawRows(){
-  $('itemCount').textContent=doc.items.length;
-  $('rows').innerHTML=doc.items.map((item,n)=>`
-   <section class="product">
-    <div class="row"><b>Item ${n+1}</b>${locked?'':btn('remove'+n,'trash','Remove item '+(n+1))}</div>
-    <div class="cells">${itemColumns.map(([key,label,max])=>`<label>${label} <span></span><input data-cell="${key}" maxlength="${max}" value="${esc(item[key])}" ${locked?'readonly':''}></label>`).join('')}</div>
-   </section>`).join('')||'<p class="center">No products saved. '+(locked?'Reopen to add products or rescan.':'Add a row manually or choose Rescan to detect products.')+'</p>';
-  [...$('rows').children].forEach((row,n)=>{
-   if(!doc.items[n])return;
-   if(!locked)$('remove'+n).onclick=()=>{
-    doc.items.splice(n,1);dirty=true;drawRows();
-    document.querySelectorAll('.mark').forEach(el=>el.remove());
-   };
-   row.querySelectorAll('input').forEach(input=>{
-    const score=()=>showConfidence(input.previousElementSibling,input.value,locate);
-    score();
-    input.onfocus=()=>markValue(input.value,false);
-    input.oninput=()=>{doc.items[n][input.dataset.cell]=input.value;dirty=true;score();markValue(input.value,false)};
-   });
-  });
- }
- drawRows();
 }
